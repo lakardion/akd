@@ -12,9 +12,10 @@ const connectionString = process.env.TEST_DATABASE_URL;
 const skip = !connectionString && 'TEST_DATABASE_URL is not set';
 
 /**
- * Runs the same write twice while a student row is held, so the two always
- * overlap. With a refusal, exactly one write must be refused with it. With
- * `null`, both must pass. Returns the account of the student after them.
+ * Runs the same write twice while a student row and the teacher row are held,
+ * so the two always overlap. With a refusal, exactly one write must be refused
+ * with it. With `null`, both must pass. Returns the account of the student
+ * after them.
  */
 async function overlap(
   hours: string,
@@ -33,12 +34,22 @@ async function overlap(
     const ana = await actions.addStudent(hours);
     const write = await prepare(actions, ana);
 
-    /** Holds the row until both writes wait for it. */
+    /**
+     * Holds the student row and the teacher row until both writes wait. A
+     * teacher payment waits for the teacher row, and the other writes for the
+     * student row.
+     */
     const holder = await db.startTransaction().execute();
     await holder
       .selectFrom('student')
       .select('id')
       .where('id', '=', ana)
+      .forUpdate()
+      .execute();
+    await holder
+      .selectFrom('teacher')
+      .select('id')
+      .where('id', '=', actions.facts.teacherId)
       .forUpdate()
       .execute();
     const results = Promise.allSettled([write(), write()]);
@@ -130,3 +141,25 @@ test('two undos of one payment at once undo it once', { skip }, async () => {
   );
   assert.deepEqual(account, [1, 0, 0]);
 });
+
+test(
+  'two teacher payments of one class at once pay it once',
+  { skip },
+  async () => {
+    const account = await overlap(
+      '3',
+      /ya pagada/,
+      async ({ api, facts, attend }, ana) => {
+        const { id } = await attend(ana, '3');
+        return () =>
+          api.teacherPayments.create({
+            teacherId: facts.teacherId,
+            classSessionIds: [id],
+            date: facts.date,
+            paymentMethod: 'CASH',
+          });
+      },
+    );
+    assert.deepEqual(account, [0, 0, 0]);
+  },
+);
