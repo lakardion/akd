@@ -1,28 +1,37 @@
 {
   "compilerOptions": {
-    "baseUrl": "src",
-    "target": "es5",
-    "lib": ["dom", "dom.iterable", "esnext"],
-    "allowJs": true,
-    "skipLibCheck": true,
     "strict": true,
-    "forceConsistentCasingInFileNames": true,
     "noEmit": true,
-    "esModuleInterop": true,
     "module": "esnext",
-    "moduleResolution": "node",
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "jsx": "preserve",
-    "incremental": true,
-    "noUncheckedIndexedAccess": true
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "lib": ["ES2024", "DOM"],
+    "types": ["node", "vite/client"],
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true
   },
-  "include": [
-    "next-env.d.ts",
-    "next-auth.d.ts",
-    "**/*.ts",
-    "**/*.tsx",
-    "**/*.js"
-  ],
-  "exclude": ["node_modules", "trial"]
+  "include": ["src", "test", "vite.config.ts", "cloudflare.config.ts"],
+  "exclude": [
+    "src/pages",
+    "src/components",
+    "src/hooks",
+    "src/common",
+    "src/utils",
+    "src/server/db",
+    "src/server/env.mjs",
+    "src/server/env-schema.mjs",
+    "src/server/router/admin.ts",
+    "src/server/router/analytics.ts",
+    "src/server/router/auth.ts",
+    "src/server/router/context.ts",
+    "src/server/router/class-session",
+    "src/server/router/student",
+    "src/server/router/payment-router.ts",
+    "src/server/router/rates-router.ts",
+    "src/server/router/teacher-payment-router.ts",
+    "src/server/router/teacher-router.ts"
+  ]
 }

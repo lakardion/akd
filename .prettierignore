@@ -1,2 +1,4 @@
-.next
+.cloudflare
+.tanstack
+src/routeTree.gen.ts
 *.css
