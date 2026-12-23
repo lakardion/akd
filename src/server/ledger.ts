@@ -29,6 +29,8 @@ export const paymentInput = z.strictObject({
   paymentMethod: z.enum(['CASH', 'TRANSFER']),
   purchase: purchaseInput,
 });
+export const debtPaymentInput = paymentInput.omit({ purchase: true });
+export const paymentId = z.strictObject({ id: z.uuid() });
 
 /** Postgres returns lowercase, and the edit compares ids. */
 const uuid = z.uuid().toLowerCase();
@@ -143,6 +145,98 @@ export async function createPayment(
   });
 }
 
+/** Pays all the unpaid debts of the student with one payment. */
+export async function payDebtTotal(
+  db: Db,
+  input: z.infer<typeof debtPaymentInput>,
+) {
+  return db.transaction().execute(async (trx) => {
+    const [student] = await lockStudents(trx, [input.studentId]);
+    if (new Decimal(student!.debt_hours).lte(0))
+      throw refuse('El alumno no tiene deudas.');
+    const payment = await trx
+      .insertInto('payment')
+      .values({
+        student_id: input.studentId,
+        hours: student!.debt_hours,
+        value: student!.debt_amount,
+        date: input.date,
+        payment_method: input.paymentMethod,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await trx
+      .updateTable('student_debt')
+      .set({ payment_id: payment.id })
+      .where('student_id', '=', input.studentId)
+      .where('payment_id', 'is', null)
+      .execute();
+    return payment;
+  });
+}
+
+/**
+ * Deletes the payment. Its debts become unpaid again, and each one merges with
+ * the unpaid debt that its class already has, at the rate of the older one.
+ * The merge comes first, because a class allows one unpaid debt per student.
+ */
+export async function undoPayment(db: Db, { id }: z.infer<typeof paymentId>) {
+  return db.transaction().execute(async (trx) => {
+    const payment = await trx
+      .selectFrom('payment')
+      .select('student_id')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!payment) throw refuse('El pago no existe.');
+    const studentId = payment.student_id;
+    await lockStudents(trx, [studentId]);
+
+    const debts = await trx
+      .selectFrom('student_debt')
+      .select(['id', 'class_session_id', 'hours'])
+      .where('student_id', '=', studentId)
+      .where((eb) =>
+        eb.or([eb('payment_id', '=', id), eb('payment_id', 'is', null)]),
+      )
+      .orderBy('created_at')
+      .execute();
+    const keptByClass = new Map<string, string>();
+    for (const debt of debts) {
+      const keptId = keptByClass.get(debt.class_session_id);
+      if (!keptId) {
+        keptByClass.set(debt.class_session_id, debt.id);
+        continue;
+      }
+      await trx.deleteFrom('student_debt').where('id', '=', debt.id).execute();
+      await trx
+        .updateTable('student_debt')
+        .set((eb) => ({ hours: eb('hours', '+', debt.hours) }))
+        .where('id', '=', keptId)
+        .execute();
+    }
+    await trx
+      .updateTable('student_debt')
+      .set({ payment_id: null })
+      .where('payment_id', '=', id)
+      .execute();
+    const deleted = await trx
+      .deleteFrom('payment')
+      .where('id', '=', id)
+      .returning('id')
+      .executeTakeFirst();
+    /** Another undo can delete it while this one waits for the lock. */
+    if (!deleted) throw refuse('El pago no existe.');
+
+    const { balance } = await trx
+      .selectFrom('student_account')
+      .select('balance')
+      .where('student_id', '=', studentId)
+      .executeTakeFirstOrThrow();
+    if (new Decimal(balance).lt(0))
+      throw refuse('El alumno ya usó horas de este pago.');
+  });
+}
+
 /**
  * Takes the hours from the balance. The rest grows the unpaid debt of the
  * class or becomes a new one. `student.balance` is from before the write.
@@ -180,6 +274,11 @@ async function charge(
       student_id: student.id,
       hours: short.toFixed(2),
       rate: debtRate,
+      /**
+       * `now()` is from before the lock wait. The order of the debts decides
+       * the rate of a merge and what `release` cuts first.
+       */
+      created_at: sql<Date>`clock_timestamp()`,
     })
     .execute();
 }
