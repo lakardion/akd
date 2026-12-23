@@ -11,48 +11,83 @@ import { ledger } from './ledger-fixtures.ts';
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = !connectionString && 'TEST_DATABASE_URL is not set';
 
+/**
+ * Runs the same write twice while a student row is held, so the two always
+ * overlap. Exactly one must be refused with the message. Returns the account
+ * of the student after them.
+ */
+async function overlap(
+  hours: string,
+  message: RegExp,
+  prepare: (
+    ledgerActions: Awaited<ReturnType<typeof ledger>>,
+    studentId: string,
+  ) => Promise<() => Promise<unknown>>,
+) {
+  const db = new Kysely<Database>({
+    dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }),
+  });
+  try {
+    await migrate(db);
+    const actions = await ledger(db);
+    const ana = await actions.addStudent(hours);
+    const write = await prepare(actions, ana);
+
+    /** Holds the row until both writes wait for it. */
+    const holder = await db.startTransaction().execute();
+    await holder
+      .selectFrom('student')
+      .select('id')
+      .where('id', '=', ana)
+      .forUpdate()
+      .execute();
+    const results = Promise.allSettled([write(), write()]);
+    try {
+      for (let waiting = 0, tries = 0; waiting < 2; tries++) {
+        assert.ok(tries < 200, 'the two writes do not wait for the lock');
+        await setTimeout(20);
+        const { rows } = await sql`
+          select 1 from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `.execute(db);
+        waiting = rows.length;
+      }
+    } finally {
+      await holder.rollback().execute();
+    }
+
+    const refused = (await results).filter((r) => r.status === 'rejected');
+    assert.equal(refused.length, 1);
+    assert.match(String(refused[0]!.reason), message);
+    return await actions.account(ana);
+  } finally {
+    await db.destroy();
+  }
+}
+
 test(
   '1b: two classes at once cannot spend the same hours',
   { skip },
   async () => {
-    const db = new Kysely<Database>({
-      dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }),
-    });
-    try {
-      await migrate(db);
-      const { addStudent, attend, account } = await ledger(db);
-      const ana = await addStudent('3');
-
-      /** Holds the row until both writes wait for it, so they always overlap. */
-      const holder = await db.startTransaction().execute();
-      await holder
-        .selectFrom('student')
-        .select('id')
-        .where('id', '=', ana)
-        .forUpdate()
-        .execute();
-      const writes = Promise.allSettled([attend(ana, '3'), attend(ana, '3')]);
-      try {
-        for (let waiting = 0, tries = 0; waiting < 2; tries++) {
-          assert.ok(tries < 200, 'the two writes do not wait for the lock');
-          await setTimeout(20);
-          const { rows } = await sql`
-          select 1 from pg_stat_activity
-          where datname = current_database() and wait_event_type = 'Lock'
-        `.execute(db);
-          waiting = rows.length;
-        }
-      } finally {
-        await holder.rollback().execute();
-      }
-
-      const results = await writes;
-      const refused = results.filter((result) => result.status === 'rejected');
-      assert.equal(refused.length, 1);
-      assert.match(String(refused[0]!.reason), /Falta el precio de la deuda/);
-      assert.deepEqual(await account(ana), [0, 0, 0]);
-    } finally {
-      await db.destroy();
-    }
+    const account = await overlap(
+      '3',
+      /Falta el precio de la deuda/,
+      async ({ attend }, ana) =>
+        () =>
+          attend(ana, '3'),
+    );
+    assert.deepEqual(account, [0, 0, 0]);
   },
 );
+
+test('two deletes of one class at once delete it once', { skip }, async () => {
+  const account = await overlap(
+    '3',
+    /La clase no existe/,
+    async ({ api, attend }, ana) => {
+      const { id } = await attend(ana, '5', '1000');
+      return () => api.classSessions.delete({ id });
+    },
+  );
+  assert.deepEqual(account, [3, 0, 0]);
+});
