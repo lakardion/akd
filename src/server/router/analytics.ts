@@ -1,169 +1,62 @@
-import { Decimal } from '@prisma/client/runtime';
-import {
-  lastDayOfMonth,
-  setDate,
-  setHours,
-  setMilliseconds,
-  setMinutes,
-  setSeconds,
-} from 'date-fns';
-import { getDebtSummary } from './student/helpers';
-import { privateProcedure, router } from './trpc';
+import { sql } from 'kysely';
+import { z } from 'zod';
+import { inMonth, month } from './queries.ts';
+import { procedure, router } from './trpc.ts';
 
 export const analyticsRouter = router({
-  upcomingClasses: privateProcedure.query(async ({ ctx }) => {
-    // get list of classes (probably paginate?) that are incoming
-    //lets get next classes regardless of pagination right now
-    const classes = await ctx.prisma.classSession.findMany({
-      where: {
-        date: {
-          gte: new Date(),
-        },
-      },
-      include: {
-        teacher: {
-          select: {
-            name: true,
-            lastName: true,
-          },
-        },
-        _count: {
-          select: {
-            classSessionStudent: true,
-          },
-        },
-      },
-    });
-    return classes.map((c) => ({ ...c, hours: c.hours.toNumber() }));
-  }),
   /**
-   * Gets all debtors from oldest to newest
+   * Inactive students too, because their debt stays. A small debt can round to
+   * an amount of 0, so the filter reads the hours.
    */
-  debtors: privateProcedure.query(async ({ ctx }) => {
-    //im wondering how we would like to display this. I should not care about same student multiple times, the debt should be unified by student rather than
-    const debtors = await ctx.prisma.student.findMany({
-      where: {
-        debts: {
-          some: {
-            paymentId: null,
-          },
-        },
-      },
-      include: {
-        debts: {
-          where: {
-            paymentId: null,
-          },
-        },
-      },
-    });
-
-    return debtors.map((d) => {
-      return {
-        ...d,
-        debts: getDebtSummary(d.debts),
-      };
-    });
-  }),
-  revenue: privateProcedure.query(async ({ ctx }) => {
-    //how do we even get started to get the month revenue?. I think the best way would be to get all payments and get the reduced total.
-    const currentMonthInitial = setMilliseconds(
-      setSeconds(setMinutes(setHours(setDate(new Date(), 1), 0), 0), 0),
-      0
-    );
-    const currentMonthEnd = lastDayOfMonth(new Date());
-    const payments = await ctx.prisma.payment.findMany({
-      where: {
-        date: {
-          gte: currentMonthInitial,
-          lte: currentMonthEnd,
-        },
-      },
-      orderBy: {
-        date: 'desc',
-      },
-      include: {
-        student: true,
-      },
-    });
-
-    const paymentsReduced = payments.reduce(
-      (res, curr) => {
-        res.hours = res.hours.plus(curr.hours);
-        res.totalRevenue = res.totalRevenue.plus(curr.value);
-        return res;
-      },
-      {
-        hours: new Decimal(0),
-        totalRevenue: new Decimal(0),
-      }
-    );
-
-    return {
-      payments,
-      monthTotalHours: paymentsReduced.hours.toNumber(),
-      monthTotalRevenue: paymentsReduced.totalRevenue.toNumber(),
-    };
-  }),
-  newStudents: privateProcedure.query(async ({ ctx }) => {
-    const currentMonthInitial = setMilliseconds(
-      setSeconds(setMinutes(setHours(setDate(new Date(), 1), 0), 0), 0),
-      0
-    );
-    const currentMonthEnd = lastDayOfMonth(new Date());
-    const newStudents = await ctx.prisma.student.findMany({
-      where: {
-        classSessionStudent: {
-          every: {
-            classSession: {
-              date: {
-                gte: currentMonthInitial,
-                lte: currentMonthEnd,
-              },
-            },
-          },
-        },
-      },
-      select: {
-        name: true,
-        lastName: true,
-        id: true,
-      },
-    });
-    return newStudents;
-  }),
-  recurrentStudents: privateProcedure.query(async ({ ctx }) => {
-    const currentMonthInitial = setMilliseconds(
-      setSeconds(setMinutes(setHours(setDate(new Date(), 1), 0), 0), 0),
-      0
-    );
-    const currentMonthEnd = lastDayOfMonth(new Date());
-    //I want to get those that took classes this month AND previously. I think I need two queries for sure, not completely sure there's a way to do this with a single query
-    const recurrentStudents = await ctx.prisma.student.findMany({
-      where: {
-        classSessionStudent: {
-          some: {
-            AND: [
-              {
-                classSession: {
-                  date: {
-                    lt: currentMonthInitial,
-                  },
-                },
-              },
-              {
-                classSession: {
-                  date: {
-                    gte: currentMonthInitial,
-                    lte: currentMonthEnd,
-                  },
-                },
-              },
-            ],
-          },
-        },
-      },
-    });
-    return recurrentStudents;
-  }),
+  debtors: procedure.query(({ ctx }) =>
+    ctx.db
+      .selectFrom('student')
+      .innerJoin('student_account', 'student_id', 'student.id')
+      .select([
+        'student.id',
+        'student.name',
+        'student.last_name as lastName',
+        'student_account.debt_amount as debtAmount',
+      ])
+      .where('student_account.debt_hours', '>', '0')
+      .orderBy('student.last_name')
+      .orderBy('student.name')
+      .orderBy('student.id')
+      .execute(),
+  ),
+  upcomingClasses: procedure.query(({ ctx }) =>
+    ctx.db
+      .selectFrom('class_session')
+      .innerJoin('teacher', 'teacher.id', 'class_session.teacher_id')
+      .leftJoin(
+        'class_session_student',
+        'class_session_student.class_session_id',
+        'class_session.id',
+      )
+      .select([
+        'class_session.id',
+        'class_session.date',
+        'class_session.hours',
+        'teacher.name as teacherName',
+        'teacher.last_name as teacherLastName',
+        sql<number>`count(class_session_student.student_id)::int`.as(
+          'studentCount',
+        ),
+      ])
+      .where('class_session.date', '>=', new Date())
+      .groupBy(['class_session.id', 'teacher.id'])
+      .orderBy('class_session.date')
+      .orderBy('class_session.id')
+      .execute(),
+  ),
+  revenue: procedure.input(z.strictObject({ month })).query(({ ctx, input }) =>
+    ctx.db
+      .selectFrom('payment')
+      .select([
+        sql<string>`coalesce(sum(value), 0.00)`.as('value'),
+        sql<string>`coalesce(sum(hours), 0.00)`.as('hours'),
+      ])
+      .where(inMonth('payment.date', input.month))
+      .executeTakeFirstOrThrow(),
+  ),
 });
