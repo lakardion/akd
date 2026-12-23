@@ -54,6 +54,11 @@ export async function ledger(db: Kysely<Database>) {
         hours,
         students: [{ studentId, rate }],
       }),
+    edit: (
+      id: string,
+      hours: string,
+      students: { studentId: string; rate?: string }[],
+    ) => api.classSessions.update({ ...facts, id, hours, students }),
     /** Balance, unpaid debt hours and amount owed. */
     async account(studentId: string) {
       const row = await db

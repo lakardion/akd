@@ -2,10 +2,12 @@ import { z } from 'zod';
 import {
   classSessionId,
   classSessionInput,
-  createClassSession,
+  classSessionPreview,
+  classSessionUpdate,
   deleteClassSession,
   previewClassSession,
   refuse,
+  saveClassSession,
 } from '../ledger.ts';
 import { procedure, router } from './trpc.ts';
 
@@ -76,9 +78,12 @@ export const classSessionsRouter = router({
     .input(classSessionId)
     .mutation(({ ctx, input }) => deleteClassSession(ctx.db, input)),
   preview: procedure
-    .input(classSessionInput)
+    .input(classSessionPreview)
     .query(({ ctx, input }) => previewClassSession(ctx.db, input)),
   create: procedure
     .input(classSessionInput)
-    .mutation(({ ctx, input }) => createClassSession(ctx.db, input)),
+    .mutation(({ ctx, input }) => saveClassSession(ctx.db, input)),
+  update: procedure
+    .input(classSessionUpdate)
+    .mutation(({ ctx, input }) => saveClassSession(ctx.db, input)),
 });
