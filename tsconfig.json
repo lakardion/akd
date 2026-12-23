@@ -19,25 +19,5 @@
     "scripts",
     "vite.config.ts",
     "cloudflare.config.ts"
-  ],
-  "exclude": [
-    "src/pages",
-    "src/components/layout.tsx",
-    "src/components/warning-message.tsx",
-    "src/hooks",
-    "src/common",
-    "src/utils",
-    "src/server/db/client.ts",
-    "src/server/env.mjs",
-    "src/server/env-schema.mjs",
-    "src/server/router/admin.ts",
-    "src/server/router/auth.ts",
-    "src/server/router/context.ts",
-    "src/server/router/class-session",
-    "src/server/router/student",
-    "src/server/router/payment-router.ts",
-    "src/server/router/rates-router.ts",
-    "src/server/router/teacher-payment-router.ts",
-    "src/server/router/teacher-router.ts"
   ]
 }
