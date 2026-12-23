@@ -43,7 +43,9 @@ const classFacts = z
     students: students.map((student) => ({ studentId: student.value })),
   }));
 
-const toOption = (person: { id: string; name: string; lastName: string }) => ({
+export type Person = { id: string; name: string; lastName: string };
+
+const toOption = (person: Person) => ({
   value: person.id,
   label: `${person.lastName} ${person.name}`,
 });
@@ -64,12 +66,14 @@ const toValues = (saved: ClassSession): z.input<typeof classFacts> => ({
   students: saved.students.map(toOption),
 });
 
-/** The form for a new class, or for the edit of `saved`. */
+/** The form for a new class, with `student` filled in, or for the edit of `saved`. */
 export function ClassForm({
   saved,
+  student,
   onClose,
 }: {
   saved?: ClassSession;
+  student?: Person;
   onClose: () => void;
 }) {
   const [teacherQuery, setTeacherQuery] = useState('');
@@ -117,7 +121,7 @@ export function ClassForm({
           teacher: null,
           teacherRateId: '',
           hours: '',
-          students: [],
+          students: student ? [toOption(student)] : [],
         },
   });
   /** The debt rates by student id. A rate stays here when its field goes away. */

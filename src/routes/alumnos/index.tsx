@@ -5,7 +5,7 @@ import {
   useMutation,
   useQuery,
 } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -148,7 +148,9 @@ function StudentRow({
         title={status.label}
         className={`size-3 shrink-0 cursor-help rounded-full ${status.color}`}
       />
-      {name}
+      <Link to="/alumnos/$id" params={{ id }} className="hover:underline">
+        {name}
+      </Link>
     </PersonRow>
   );
 }
