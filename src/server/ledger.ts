@@ -14,8 +14,9 @@ const decimal = (integerDigits: number) =>
     .string()
     .regex(new RegExp(`^(?=.*[1-9])\\d{1,${integerDigits}}(\\.\\d{1,2})?$`));
 
-/** The size of the `numeric` column. */
+/** The sizes of the `numeric` columns. */
 const hours = decimal(6);
+const rate = decimal(10);
 
 export const purchaseInput = z.union([
   z.strictObject({ hourRateId: z.uuid(), hours }),
@@ -29,8 +30,26 @@ export const paymentInput = z.strictObject({
   purchase: purchaseInput,
 });
 
+export const classSessionInput = z.strictObject({
+  date: z.date(),
+  hours,
+  teacherId: z.uuid(),
+  teacherRateId: z.uuid(),
+  /** `rate` is the price of the hours that the balance does not cover. */
+  students: z.array(
+    z.strictObject({ studentId: z.uuid(), rate: rate.optional() }),
+  ),
+});
+
 type Db = Kysely<Database>;
 type Trx = Transaction<Database>;
+type ClassSessionInput = z.infer<typeof classSessionInput>;
+type Shortfall = {
+  studentId: string;
+  name: string;
+  lastName: string;
+  hours: string;
+};
 
 /** The form shows the message, so it is in Spanish. */
 const refuse = (message: string) =>
@@ -50,7 +69,7 @@ async function lockStudents(trx: Trx, ids: string[]) {
     sql<boolean>`${sql.ref(column)} = any(${ids}::uuid[])`;
   const students = await trx
     .selectFrom('student')
-    .select('id')
+    .select(['id', 'name', 'last_name', 'is_active'])
     .where(idIn('id'))
     .orderBy('id')
     .forUpdate()
@@ -65,6 +84,7 @@ async function lockStudents(trx: Trx, ids: string[]) {
   const byId = new Map(accounts.map((row) => [row.student_id, row]));
   return students.map((student) => ({ ...student, ...byId.get(student.id)! }));
 }
+type LockedStudent = Awaited<ReturnType<typeof lockStudents>>[number];
 
 /** Computes the hours and the value of a purchase. The save uses it too. */
 export async function quotePayment(
@@ -113,4 +133,112 @@ export async function createPayment(
       .returning('id')
       .executeTakeFirstOrThrow();
   });
+}
+
+/**
+ * Makes a debt of the class hours that the balance does not cover.
+ * `student.balance` is from before the class. Returns the uncovered hours when
+ * they have no rate.
+ */
+async function charge(
+  trx: Trx,
+  classSessionId: string,
+  student: LockedStudent,
+  classHours: string,
+  debtRate: string | undefined,
+): Promise<Shortfall | undefined> {
+  const short = new Decimal(classHours).minus(student.balance);
+  if (short.lte(0)) return;
+  if (!debtRate)
+    return {
+      studentId: student.id,
+      name: student.name,
+      lastName: student.last_name,
+      hours: short.toFixed(2),
+    };
+  await trx
+    .insertInto('student_debt')
+    .values({
+      class_session_id: classSessionId,
+      student_id: student.id,
+      hours: short.toFixed(2),
+      rate: debtRate,
+    })
+    .execute();
+}
+
+/** Writes the class and returns the students who need a debt rate. */
+async function writeNewClassSession(trx: Trx, input: ClassSessionInput) {
+  const students = await lockStudents(
+    trx,
+    input.students.map((student) => student.studentId),
+  );
+  if (students.some((student) => !student.is_active))
+    throw refuse('Hay un alumno inactivo.');
+  const teacher = await trx
+    .selectFrom('teacher')
+    .select('id')
+    .where('id', '=', input.teacherId)
+    .where('is_active', '=', true)
+    .executeTakeFirst();
+  if (!teacher) throw refuse('El profesor no existe o está inactivo.');
+  const teacherRate = await trx
+    .selectFrom('hour_rate')
+    .select('rate')
+    .where('id', '=', input.teacherRateId)
+    .where('type', '=', 'TEACHER')
+    .where('is_active', '=', true)
+    .executeTakeFirst();
+  if (!teacherRate)
+    throw refuse('El precio del profesor no existe o está inactivo.');
+
+  const { id } = await trx
+    .insertInto('class_session')
+    .values({
+      date: input.date,
+      hours: input.hours,
+      teacher_id: input.teacherId,
+      teacher_rate_id: input.teacherRateId,
+      teacher_rate: teacherRate.rate,
+    })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  const rates = new Map(input.students.map((s) => [s.studentId, s.rate]));
+  const withoutRate: Shortfall[] = [];
+  for (const student of students) {
+    await trx
+      .insertInto('class_session_student')
+      .values({ class_session_id: id, student_id: student.id })
+      .execute();
+    const short = await charge(
+      trx,
+      id,
+      student,
+      input.hours,
+      rates.get(student.id),
+    );
+    if (short) withoutRate.push(short);
+  }
+  return { id, withoutRate };
+}
+
+export async function createClassSession(db: Db, input: ClassSessionInput) {
+  return db.transaction().execute(async (trx) => {
+    const { id, withoutRate } = await writeNewClassSession(trx, input);
+    if (withoutRate.length)
+      throw refuse(
+        `Falta el precio de la deuda de: ${withoutRate.map((s) => `${s.name} ${s.lastName}`).join(', ')}.`,
+      );
+    return { id };
+  });
+}
+
+/** Runs the save, rolls it back, and returns who needs a debt rate. */
+export async function previewClassSession(db: Db, input: ClassSessionInput) {
+  const trx = await db.startTransaction().execute();
+  try {
+    return (await writeNewClassSession(trx, input)).withoutRate;
+  } finally {
+    await trx.rollback().execute();
+  }
 }
