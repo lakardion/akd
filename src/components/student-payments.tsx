@@ -72,16 +72,21 @@ function HoursPayment({
   );
   return (
     <PaymentForm
-      total={quote.data?.value}
-      error={errorText(create.error ?? quote.error)}
-      isPending={create.isPending || quote.isLoading}
+      total={quote.isSuccess ? quote.data.value : undefined}
+      error={errorText(quote.error ?? create.error)}
+      isPending={create.isPending || quote.isFetching}
       onSave={(payment) =>
-        handleSubmit((input) =>
+        handleSubmit((input) => {
+          /** After a failed quote no total is on the screen: ask again, save nothing. */
+          if (!quote.isSuccess) {
+            void quote.refetch();
+            return;
+          }
           create.mutate(
             { ...payment, studentId, purchase: toPurchase(input) },
             { onSuccess: onClose },
-          ),
-        )()
+          );
+        })()
       }
       onClose={onClose}
     >
@@ -142,12 +147,21 @@ function DebtPayment({
   );
   return (
     <PaymentForm
-      total={student.isFetching ? undefined : student.data?.debtAmount}
-      error={errorText(pay.error ?? student.error)}
-      isPending={pay.isPending || student.isFetching}
-      onSave={(payment) =>
-        pay.mutate({ ...payment, studentId }, { onSuccess: onClose })
+      total={
+        student.isSuccess && !student.isFetching
+          ? student.data.debtAmount
+          : undefined
       }
+      error={errorText(student.error ?? pay.error)}
+      isPending={pay.isPending || student.isFetching}
+      onSave={(payment) => {
+        /** A failed answer leaves only the old debt of the page: ask again, save nothing. */
+        if (!student.isSuccess) {
+          void student.refetch();
+          return;
+        }
+        pay.mutate({ ...payment, studentId }, { onSuccess: onClose });
+      }}
       onClose={onClose}
     />
   );
