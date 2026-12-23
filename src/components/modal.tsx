@@ -1,66 +1,39 @@
-import { FC, ReactNode, useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 
-const useBrowserAwareBackdrop = () => {
-  const [blurOrBackdrop, setBlurOrBackdrop] = useState('');
-
-  useEffect(() => {
-    // for some reason firefox does not support backdrop blur
-    //needed to do this within client else window is possibly undefined
-    const agent = window.navigator.userAgent;
-    const isFirefox = agent.indexOf('Firefox') !== -1;
-    const blurOrBackdrop = isFirefox
-      ? 'bg-gray-300/50'
-      : 'bg-transparent backdrop-blur-sm';
-    setBlurOrBackdrop(blurOrBackdrop);
-  }, []);
-
-  return blurOrBackdrop;
-};
-
-/**
- * Gives up a different opacity after the first render to allow animation to be visible
- */
-const useFadeAfterRender = () => {
-  const [hasFaded, setHasFaded] = useState(false);
-
-  useEffect(() => {
-    setHasFaded(true);
-  }, []);
-
-  const stableOpacity = useMemo(
-    () => (hasFaded ? 'opacity-100' : 'opacity-0'),
-    [hasFaded]
-  );
-
-  return stableOpacity;
-};
-
-/**
- * Do not call this component until the dom has rendered fully, else we'd get an error with document not being found
- */
-export const Modal: FC<{
-  onBackdropClick: () => void;
+/** Render it only while it is open. Escape and a press on the backdrop close it. */
+export function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
   children: ReactNode;
-  className?: string;
-}> = ({ onBackdropClick, className = '', children }) => {
-  const blurOrBackdrop = useBrowserAwareBackdrop();
-  const opacityValue = useFadeAfterRender();
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
 
-  return createPortal(
-    <>
-      <section
-        aria-label="backdrop"
-        className={`absolute  top-0 right-0 h-screen w-screen transition-opacity ease-in duration-200 ${blurOrBackdrop} ${opacityValue}`}
-        onClick={onBackdropClick}
-      ></section>
-      <section
-        aria-label="modal body"
-        className={`absolute rounded-lg top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 p-3 backdrop-blur-3xl  transition-opacity ease-in duration-200 ${opacityValue} ${className}`}
-      >
+  /** The close before the removal gives the focus back to the button that opened it. */
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="m-auto w-full rounded-lg bg-white drop-shadow-2xl outline-none backdrop:bg-gray-300/50 backdrop:backdrop-blur-sm md:w-md"
+    >
+      <div className="flex flex-col gap-3 p-3">
+        <h1 id={titleId} className="text-center text-3xl">
+          {title}
+        </h1>
         {children}
-      </section>
-    </>,
-    document.body
+      </div>
+    </dialog>
   );
-};
+}

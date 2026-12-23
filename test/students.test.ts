@@ -180,10 +180,16 @@ test('allSearch can leave out the inactive and shows the account', async () => {
   );
   const all = await find(false);
   assert.deepEqual(
-    all.map((s) => [s.id, s.isActive, Number(s.balance), Number(s.debtAmount)]),
+    all.map((s) => [
+      s.id,
+      s.isActive,
+      Number(s.balance),
+      Number(s.debtHours),
+      Number(s.debtAmount),
+    ]),
     [
-      [ana, true, 3, 0],
-      [eva, false, 0, 1000],
+      [ana, true, 3, 0, 0],
+      [eva, false, 0, 1, 1000],
     ].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
   );
 });

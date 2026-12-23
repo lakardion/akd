@@ -72,6 +72,7 @@ export const studentsRouter = router({
           'student.last_name as lastName',
           'student.is_active as isActive',
           'student_account.balance',
+          'student_account.debt_hours as debtHours',
           'student_account.debt_amount as debtAmount',
         ])
         .where(nameContains(query));
