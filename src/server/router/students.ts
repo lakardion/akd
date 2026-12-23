@@ -2,7 +2,14 @@ import type { Kysely, Updateable } from 'kysely';
 import { z } from 'zod';
 import type { Database, StudentTable } from '../db/schema.ts';
 import { lockStudents, refuse } from '../ledger.ts';
-import { PAGE_SIZE, inMonth, month, nameContains } from './queries.ts';
+import {
+  cursor,
+  inMonth,
+  month,
+  nameContains,
+  readPage,
+  searchText,
+} from './queries.ts';
 import { procedure, router } from './trpc.ts';
 
 /**
@@ -52,12 +59,12 @@ export const studentsRouter = router({
   allSearch: procedure
     .input(
       z.object({
-        query: z.string().trim().default(''),
+        query: searchText,
         activeOnly: z.boolean().default(false),
-        cursor: z.int().min(1).default(1),
+        cursor,
       }),
     )
-    .query(async ({ ctx, input: { query, activeOnly, cursor } }) => {
+    .query(async ({ ctx, input: { query, activeOnly, cursor: page } }) => {
       let select = withAccount(ctx.db)
         .select([
           'student.id',
@@ -69,17 +76,14 @@ export const studentsRouter = router({
         ])
         .where(nameContains(query));
       if (activeOnly) select = select.where('student.is_active', '=', true);
-      const rows = await select
-        .orderBy('student.last_name')
-        .orderBy('student.name')
-        .orderBy('student.id')
-        .limit(PAGE_SIZE + 1)
-        .offset((cursor - 1) * PAGE_SIZE)
-        .execute();
-      return {
-        students: rows.slice(0, PAGE_SIZE),
-        nextCursor: rows.length > PAGE_SIZE ? cursor + 1 : null,
-      };
+      const { rows, nextCursor } = await readPage(
+        select
+          .orderBy('student.last_name')
+          .orderBy('student.name')
+          .orderBy('student.id'),
+        page,
+      );
+      return { students: rows, nextCursor };
     }),
   single: procedure.input(studentId).query(async ({ ctx, input }) => {
     const student = await withAccount(ctx.db)

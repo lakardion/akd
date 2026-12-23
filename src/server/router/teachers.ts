@@ -1,0 +1,186 @@
+import { Decimal } from 'decimal.js';
+import { sql, type Kysely, type Updateable } from 'kysely';
+import { jsonArrayFrom } from 'kysely/helpers/postgres';
+import { z } from 'zod';
+import type { Database, TeacherTable } from '../db/schema.ts';
+import { refuse, unpaidClassSessions } from '../ledger.ts';
+import {
+  PAGE_SIZE,
+  cursor,
+  inMonth,
+  month,
+  nameContains,
+  readPage,
+  searchText,
+} from './queries.ts';
+import { procedure, router } from './trpc.ts';
+
+const teacherInput = z.strictObject({
+  name: z.string().trim().min(1),
+  lastName: z.string().trim().min(1),
+});
+const teacherId = z.strictObject({ id: z.uuid() });
+
+const toRow = ({ lastName, name }: z.infer<typeof teacherInput>) => ({
+  name,
+  last_name: lastName,
+});
+
+async function updateTeacher(
+  db: Kysely<Database>,
+  id: string,
+  values: Updateable<TeacherTable>,
+) {
+  const updated = await db
+    .updateTable('teacher')
+    .set(values)
+    .where('id', '=', id)
+    .returning('id')
+    .executeTakeFirst();
+  if (!updated) throw refuse('El profesor no existe.');
+}
+
+const teachersByName = (db: Kysely<Database>, query: string) =>
+  db
+    .selectFrom('teacher')
+    .where(nameContains(query))
+    .orderBy('last_name')
+    .orderBy('name')
+    .orderBy('id');
+
+export const teachersRouter = router({
+  /** An infinite query adds `direction` to the input, so it is not strict. */
+  allSearch: procedure
+    .input(z.object({ query: searchText, cursor }))
+    .query(async ({ ctx, input: { query, cursor: page } }) => {
+      const { rows, nextCursor } = await readPage(
+        teachersByName(ctx.db, query).select([
+          'id',
+          'name',
+          'last_name as lastName',
+          'is_active as isActive',
+        ]),
+        page,
+      );
+      return { teachers: rows, nextCursor };
+    }),
+  search: procedure
+    .input(z.strictObject({ query: searchText }))
+    .query(({ ctx, input }) =>
+      teachersByName(ctx.db, input.query)
+        .select(['id', 'name', 'last_name as lastName'])
+        .where('is_active', '=', true)
+        .limit(PAGE_SIZE)
+        .execute(),
+    ),
+  count: procedure.query(async ({ ctx }) => {
+    const { count } = await ctx.db
+      .selectFrom('teacher')
+      .select(sql<number>`count(*)::int`.as('count'))
+      .where('is_active', '=', true)
+      .executeTakeFirstOrThrow();
+    return count;
+  }),
+  single: procedure.input(teacherId).query(async ({ ctx, input }) => {
+    const teacher = await ctx.db
+      .selectFrom('teacher')
+      .select(['id', 'name', 'last_name as lastName', 'is_active as isActive'])
+      .where('id', '=', input.id)
+      .executeTakeFirst();
+    if (!teacher) throw refuse('El profesor no existe.');
+    const unpaid = await unpaidClassSessions(ctx.db, input.id).execute();
+    const amountOwed = Decimal.sum(
+      0,
+      ...unpaid.map((row) => row.total),
+    ).toFixed(2);
+    return { ...teacher, amountOwed };
+  }),
+  history: procedure
+    .input(z.strictObject({ teacherId: z.uuid(), month }))
+    .query(async ({ ctx, input }) => {
+      const payments = await ctx.db
+        .selectFrom('teacher_payment')
+        .select(['id', 'date', 'value', 'payment_method as paymentMethod'])
+        .where('teacher_id', '=', input.teacherId)
+        .where(inMonth('teacher_payment.date', input.month))
+        .orderBy('id')
+        .execute();
+      const classes = await ctx.db
+        .selectFrom('class_session')
+        .select((eb) => [
+          'class_session.id',
+          'class_session.date',
+          'class_session.hours',
+          jsonArrayFrom(
+            eb
+              .selectFrom('class_session_student')
+              .innerJoin('student', 'student.id', 'student_id')
+              .select([
+                'student.id',
+                'student.name',
+                'student.last_name as lastName',
+              ])
+              .whereRef('class_session_id', '=', 'class_session.id')
+              .orderBy('student.last_name')
+              .orderBy('student.name')
+              .orderBy('student.id'),
+          ).as('students'),
+        ])
+        .where('teacher_id', '=', input.teacherId)
+        .where(inMonth('class_session.date', input.month))
+        .orderBy('class_session.id')
+        .execute();
+      return [
+        ...payments.map((row) => ({ type: 'payment' as const, ...row })),
+        ...classes.map((row) => ({ type: 'class' as const, ...row })),
+      ].sort((a, b) => b.date.getTime() - a.date.getTime());
+    }),
+  create: procedure
+    .input(teacherInput)
+    .mutation(({ ctx, input }) =>
+      ctx.db
+        .insertInto('teacher')
+        .values(toRow(input))
+        .returning('id')
+        .executeTakeFirstOrThrow(),
+    ),
+  edit: procedure
+    .input(teacherInput.extend({ id: z.uuid() }))
+    .mutation(({ ctx, input: { id, ...rest } }) =>
+      updateTeacher(ctx.db, id, toRow(rest)),
+    ),
+  active: procedure
+    .input(z.strictObject({ id: z.uuid(), isActive: z.boolean() }))
+    .mutation(({ ctx, input: { id, isActive } }) =>
+      updateTeacher(ctx.db, id, { is_active: isActive }),
+    ),
+  /**
+   * A teacher with a class or a payment becomes inactive. The lock comes first,
+   * so that a class or a payment saved at the same time is seen.
+   */
+  delete: procedure.input(teacherId).mutation(({ ctx, input: { id } }) =>
+    ctx.db.transaction().execute(async (trx) => {
+      const teacher = await trx
+        .selectFrom('teacher')
+        .select('id')
+        .where('id', '=', id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!teacher) throw refuse('El profesor no existe.');
+      const used = await trx
+        .selectFrom('class_session')
+        .select('teacher_id')
+        .where('teacher_id', '=', id)
+        .unionAll(
+          trx
+            .selectFrom('teacher_payment')
+            .select('teacher_id')
+            .where('teacher_id', '=', id),
+        )
+        .limit(1)
+        .executeTakeFirst();
+      if (used) await updateTeacher(trx, id, { is_active: false });
+      else await trx.deleteFrom('teacher').where('id', '=', id).execute();
+    }),
+  ),
+});

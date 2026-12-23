@@ -2,6 +2,7 @@ import { classSessionsRouter } from './class-sessions.ts';
 import { paymentsRouter } from './payments.ts';
 import { studentsRouter } from './students.ts';
 import { teacherPaymentsRouter } from './teacher-payments.ts';
+import { teachersRouter } from './teachers.ts';
 import { procedure, router } from './trpc.ts';
 
 export const appRouter = router({
@@ -13,6 +14,7 @@ export const appRouter = router({
   payments: paymentsRouter,
   students: studentsRouter,
   teacherPayments: teacherPaymentsRouter,
+  teachers: teachersRouter,
 });
 
 export type AppRouter = typeof appRouter;

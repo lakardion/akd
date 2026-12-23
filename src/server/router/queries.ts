@@ -1,7 +1,26 @@
-import { sql } from 'kysely';
+import { sql, type SelectQueryBuilder } from 'kysely';
 import { z } from 'zod';
 
 export const PAGE_SIZE = 15;
+
+export const searchText = z.string().trim().default('');
+
+export const cursor = z.int().min(1).default(1);
+
+/** Reads one row more than the page, to know if there is a next one. */
+export async function readPage<DB, TB extends keyof DB, O>(
+  select: SelectQueryBuilder<DB, TB, O>,
+  page: number,
+) {
+  const rows = await select
+    .limit(PAGE_SIZE + 1)
+    .offset((page - 1) * PAGE_SIZE)
+    .execute();
+  return {
+    rows: rows.slice(0, PAGE_SIZE),
+    nextCursor: rows.length > PAGE_SIZE ? page + 1 : null,
+  };
+}
 
 /** A month as `yyyy-MM`. */
 export const month = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/);
