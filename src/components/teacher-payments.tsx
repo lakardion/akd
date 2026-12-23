@@ -101,7 +101,9 @@ function TeacherPayment({
 
   return (
     <PaymentForm
-      total={quote.isFetching ? undefined : quote.data?.value}
+      total={
+        quote.isSuccess && !quote.isFetching ? quote.data.value : undefined
+      }
       error={
         errorText(quote.error ?? create.error ?? unpaid.error) ??
         (triedEmpty && isEmpty && unpaid.data?.length
@@ -118,7 +120,7 @@ function TeacherPayment({
           return;
         }
         /** After a failed quote no total is on the screen: ask again, save nothing. */
-        if (!quote.data) {
+        if (!quote.isSuccess) {
           void quote.refetch();
           return;
         }
