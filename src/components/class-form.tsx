@@ -66,14 +66,19 @@ const toValues = (saved: ClassSession): z.input<typeof classFacts> => ({
   students: saved.students.map(toOption),
 });
 
-/** The form for a new class, with `student` filled in, or for the edit of `saved`. */
+/**
+ * The form for a new class, with `student` and `teacher` filled in, or for the
+ * edit of `saved`.
+ */
 export function ClassForm({
   saved,
   student,
+  teacher,
   onClose,
 }: {
   saved?: ClassSession;
   student?: Person;
+  teacher?: Person;
   onClose: () => void;
 }) {
   const [teacherQuery, setTeacherQuery] = useState('');
@@ -118,7 +123,7 @@ export function ClassForm({
       : {
           day: startOfToday(),
           time: '08:00',
-          teacher: null,
+          teacher: teacher ? toOption(teacher) : null,
           teacherRateId: '',
           hours: '',
           students: student ? [toOption(student)] : [],

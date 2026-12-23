@@ -21,12 +21,14 @@ const Blocked = () => (
   </p>
 );
 
-/** The button for a new class, with its dialog. `student` is filled in. */
+/** The button for a new class, with its dialog. `student` and `teacher` are filled in. */
 export function AddClass({
   student,
+  teacher,
   disabled = false,
 }: {
   student?: Person;
+  teacher?: Person;
   disabled?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -47,7 +49,7 @@ export function AddClass({
       </PillButton>
       {isOpen && (
         <Modal title="Agregar clase" onClose={close}>
-          <ClassForm student={student} onClose={close} />
+          <ClassForm student={student} teacher={teacher} onClose={close} />
         </Modal>
       )}
     </>
