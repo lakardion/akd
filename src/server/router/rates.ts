@@ -1,10 +1,9 @@
 import { z } from 'zod';
-import { hours, rate, refuse } from '../ledger.ts';
+import { hours, price, rate } from '../../amounts.ts';
+import { refuse } from '../ledger.ts';
 import { procedure, router } from './trpc.ts';
 
 const description = z.string().trim().min(1);
-/** A student price or a package can be free. */
-const price = rate.or(z.string().regex(/^0(\.0{1,2})?$/));
 const id = z.uuid();
 const byId = z.strictObject({ id });
 
