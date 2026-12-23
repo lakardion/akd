@@ -34,11 +34,12 @@ export const inMonth = (column: string, value: z.infer<typeof month>) => {
 };
 
 /**
- * Matches a part of the name or of the last name and ignores case. It reads
- * `name` and `last_name` without a table, so the query must have one table of
- * people.
+ * Matches a part of the full name, with the name or the last name first, and
+ * ignores case. It reads `name` and `last_name` without a table, so the query
+ * must have one table of people.
  */
 export const nameContains = (query: string) => {
   const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
-  return sql<boolean>`(name ilike ${pattern} or last_name ilike ${pattern})`;
+  return sql<boolean>`(name || ' ' || last_name ilike ${pattern}
+    or last_name || ' ' || name ilike ${pattern})`;
 };

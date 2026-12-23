@@ -144,6 +144,8 @@ test('search ignores case, looks in both names and escapes the pattern', async (
     (await api.students.allSearch({ query })).students.map((s) => s.name);
   assert.deepEqual(await find('juan'), ['Juan']);
   assert.deepEqual(await find('LOPEZ'), ['Juan']);
+  for (const fullName of ['juan lopez', 'Lopez Juan', 'Lopez Jua'])
+    assert.deepEqual(await find(fullName), ['Juan']);
   assert.deepEqual(await find('%'), ['100%']);
   assert.deepEqual(await find('_'), ['a_b']);
   assert.deepEqual(await find('\\'), []);
