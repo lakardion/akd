@@ -1,1 +1,0 @@
-export { TeacherHourRates } from './teachers';

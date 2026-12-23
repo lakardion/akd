@@ -6,7 +6,7 @@ import { trpc } from '../trpc.ts';
 const routes = [
   { to: '/alumnos', label: 'alumnos' },
   { to: '/profesores', label: 'profesores' },
-  { to: '/precios/alumnos', label: 'precios' },
+  { to: '/precios', label: 'precios' },
   { to: '/clases', label: 'Clases' },
 ] as const;
 
