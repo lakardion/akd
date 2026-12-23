@@ -84,7 +84,7 @@ const lineAmount = (lineHours: string, lineRate: string) =>
  * accounts come from a second query, because it must see what the writes
  * before the lock have saved.
  */
-async function lockStudents(trx: Trx, ids: string[]) {
+export async function lockStudents(trx: Trx, ids: string[]) {
   const idIn = (column: 'id' | 'student_id') =>
     sql<boolean>`${sql.ref(column)} = any(${ids}::uuid[])`;
   const students = await trx

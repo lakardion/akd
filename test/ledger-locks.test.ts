@@ -12,13 +12,13 @@ const connectionString = process.env.TEST_DATABASE_URL;
 const skip = !connectionString && 'TEST_DATABASE_URL is not set';
 
 /**
- * Runs the same write twice while a student row and the teacher row are held,
+ * Calls the write two times while a student row and the teacher row are held,
  * so the two always overlap. With a refusal, exactly one write must be refused
  * with it. With `null`, both must pass. Returns the account of the student
  * after them.
  */
 async function overlap(
-  hours: string,
+  hours: string | undefined,
   refusal: RegExp | null,
   prepare: (
     ledgerActions: Awaited<ReturnType<typeof ledger>>,
@@ -163,3 +163,23 @@ test(
     assert.deepEqual(account, [0, 0, 0]);
   },
 );
+
+test('a delete waits for a payment of the same student', { skip }, async () => {
+  const account = await overlap(
+    undefined,
+    null,
+    async ({ api, pay, addRate }, ana) => {
+      const hourRateId = await addRate('STUDENT', '100');
+      /** The payment starts first and gets the lock. */
+      const writes = [
+        () => pay(ana, { hourRateId, hours: '2' }),
+        async () => {
+          await setTimeout(200);
+          await api.students.delete({ id: ana });
+        },
+      ];
+      return () => writes.shift()!();
+    },
+  );
+  assert.deepEqual(account, [2, 0, 0]);
+});
