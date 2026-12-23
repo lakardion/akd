@@ -11,7 +11,7 @@ export const apiFetch: typeof fetch = async (input, init) => {
   const response = await fetch(input, init);
   if (response.ok) {
     sessionStorage.removeItem(RELOADED);
-  } else if (!sessionStorage.getItem(RELOADED)) {
+  } else if (response.status === 401 && !sessionStorage.getItem(RELOADED)) {
     sessionStorage.setItem(RELOADED, '1');
     location.reload();
   }

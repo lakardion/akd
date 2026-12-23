@@ -40,3 +40,8 @@ test('a good answer clears the flag', async () => {
   await run(401, 200, 401);
   assert.equal(reloads, 2);
 });
+
+test('a refusal of the ledger does not reload', async () => {
+  await run(400);
+  assert.equal(reloads, 0);
+});
