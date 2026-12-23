@@ -23,11 +23,8 @@
   "exclude": [
     "src/pages",
     "src/components/dashboard",
-    "src/components/indeterminate-checkbox.tsx",
     "src/components/layout.tsx",
-    "src/components/pagination-controls.tsx",
     "src/components/table.tsx",
-    "src/components/teachers",
     "src/components/warning-message.tsx",
     "src/hooks",
     "src/common",
