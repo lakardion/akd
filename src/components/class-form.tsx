@@ -5,11 +5,13 @@ import {
   useMutation,
   useQuery,
 } from '@tanstack/react-query';
+import type { inferRouterOutputs } from '@trpc/server';
 import { format, startOfToday } from 'date-fns';
 import { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { hours, rate, typed } from '../amounts.ts';
+import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { PillButton } from './button.tsx';
 import { DatePicker } from './form/date-picker.tsx';
@@ -46,8 +48,30 @@ const toOption = (person: { id: string; name: string; lastName: string }) => ({
   label: `${person.lastName} ${person.name}`,
 });
 
-/** The form for a new class. */
-export function ClassForm({ onClose }: { onClose: () => void }) {
+type ClassSession = inferRouterOutputs<AppRouter>['classSessions']['single'];
+
+/** Gives a saved class as the values of the form. */
+const toValues = (saved: ClassSession): z.input<typeof classFacts> => ({
+  day: saved.date,
+  time: format(saved.date, 'HH:mm'),
+  teacher: toOption({
+    id: saved.teacherId,
+    name: saved.teacherName,
+    lastName: saved.teacherLastName,
+  }),
+  teacherRateId: saved.teacherRateId,
+  hours: saved.hours,
+  students: saved.students.map(toOption),
+});
+
+/** The form for a new class, or for the edit of `saved`. */
+export function ClassForm({
+  saved,
+  onClose,
+}: {
+  saved?: ClassSession;
+  onClose: () => void;
+}) {
   const [teacherQuery, setTeacherQuery] = useState('');
   const [studentQuery, setStudentQuery] = useState('');
   /** With `gcTime` 0 a new form never offers a person who was just deactivated. */
@@ -63,18 +87,38 @@ export function ClassForm({ onClose }: { onClose: () => void }) {
   const teacherRates = useQuery(
     trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }, { gcTime: 0 }),
   );
+  /**
+   * The rate of the saved class comes first, also when it is inactive now. It
+   * shows the price that the class keeps, not the one of the price list.
+   */
+  const rateOptions = [
+    ...(saved
+      ? [
+          {
+            id: saved.teacherRateId,
+            description: saved.teacherRateDescription,
+            rate: saved.teacherRate,
+          },
+        ]
+      : []),
+    ...(teacherRates.data ?? []).filter((r) => r.id !== saved?.teacherRateId),
+  ];
   const create = useMutation(trpc.classSessions.create.mutationOptions());
+  const update = useMutation(trpc.classSessions.update.mutationOptions());
+  const isSaving = create.isPending || update.isPending;
 
   const form = useForm({
     resolver: zodResolver(classFacts),
-    defaultValues: {
-      day: startOfToday(),
-      time: '08:00',
-      teacher: null,
-      teacherRateId: '',
-      hours: '',
-      students: [],
-    },
+    defaultValues: saved
+      ? toValues(saved)
+      : {
+          day: startOfToday(),
+          time: '08:00',
+          teacher: null,
+          teacherRateId: '',
+          hours: '',
+          students: [],
+        },
   });
   /** The debt rates by student id. A rate stays here when its field goes away. */
   const [rates, setRates] = useState<Record<string, string>>({});
@@ -86,11 +130,13 @@ export function ClassForm({ onClose }: { onClose: () => void }) {
    * The last answer stays while a new one loads. During the save it is off, or
    * the refresh after the save would show the debts of a second class. A
    * refused save turns it on again, which loads the balances that changed.
+   * With `gcTime` 0 a form that opens again never shows the debts from before
+   * the last save.
    */
   const preview = useQuery(
     trpc.classSessions.preview.queryOptions(
-      facts?.students.length ? facts : skipToken,
-      { placeholderData: keepPreviousData, enabled: !create.isPending },
+      facts?.students.length ? { ...facts, id: saved?.id } : skipToken,
+      { placeholderData: keepPreviousData, gcTime: 0, enabled: !isSaving },
     ),
   );
   const chosen = new Set(values.students?.map((student) => student.value));
@@ -109,16 +155,16 @@ export function ClassForm({ onClose }: { onClose: () => void }) {
     }
     setRateErrors(errors);
     if (Object.keys(errors).length) return;
-    create.mutate(
-      {
-        ...input,
-        students: input.students.map(({ studentId }) => ({
-          studentId,
-          rate: typedRates[studentId],
-        })),
-      },
-      { onSuccess: onClose },
-    );
+    const session = {
+      ...input,
+      students: input.students.map(({ studentId }) => ({
+        studentId,
+        rate: typedRates[studentId],
+      })),
+    };
+    if (saved)
+      update.mutate({ ...session, id: saved.id }, { onSuccess: onClose });
+    else create.mutate(session, { onSuccess: onClose });
   });
   const { errors } = form.formState;
 
@@ -165,7 +211,7 @@ export function ClassForm({ onClose }: { onClose: () => void }) {
         {...form.register('teacherRateId')}
       >
         <option value="">Elegir precio</option>
-        {teacherRates.data?.map((price) => (
+        {rateOptions.map((price) => (
           <option key={price.id} value={price.id}>
             {price.description} ($ {price.rate})
           </option>
@@ -216,10 +262,12 @@ export function ClassForm({ onClose }: { onClose: () => void }) {
           el precio por hora de su deuda.
         </p>
       )}
-      <ValidationError message={errorText(preview.error ?? create.error)} />
+      <ValidationError
+        message={errorText(preview.error ?? create.error ?? update.error)}
+      />
       <div className="flex gap-2">
-        <PillButton type="submit" variant="accent" isLoading={create.isPending}>
-          Agregar
+        <PillButton type="submit" variant="accent" isLoading={isSaving}>
+          {saved ? 'Guardar' : 'Agregar'}
         </PillButton>
         <PillButton variant="accent" onClick={onClose}>
           Cancelar

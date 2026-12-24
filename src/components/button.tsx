@@ -36,7 +36,7 @@ export const IconButton = ({
   <button
     type="button"
     aria-label={label}
-    className="text-blackish-900 hover:text-primary-400"
+    className="text-blackish-900 enabled:hover:text-primary-400 disabled:opacity-50"
     {...props}
   />
 );
