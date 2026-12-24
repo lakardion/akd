@@ -15,6 +15,7 @@ import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
 import { MonthPicker } from './month-picker.tsx';
 import { PageHeader } from './page-header.tsx';
+import { Fact, SummaryStrip } from './person-list.tsx';
 import { PeoplePicker, PersonPicker, type Person } from './person-picker.tsx';
 import {
   Bone,
@@ -457,6 +458,15 @@ export function Gallery() {
         <HourBar value="9" max={38} />
       </Part>
       <Part title="Estados">
+        <SummaryStrip>
+          <Fact label="Activos">24</Fact>
+          <Fact
+            label="Total por cobrar"
+            note="incluye $ 12.000 de clases futuras"
+          >
+            $ 48.000
+          </Fact>
+        </SummaryStrip>
         <Skeleton className="flex w-full flex-col gap-3">
           <Bone className="w-1/3" />
           <Bone className="w-2/3" />

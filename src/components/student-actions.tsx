@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import type { inferRouterOutputs } from '@trpc/server';
-import { Pencil, Trash2, UserCheck, UserX } from 'lucide-react';
+import { Banknote, Pencil, Trash2, UserCheck, UserX } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import { fullName } from '../format.ts';
 import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { ActionsMenu } from './actions-menu.tsx';
+import { owes } from './charge-sheet.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
@@ -32,13 +33,16 @@ const fields = [
   ['course', 'Carrera (opcional)'],
 ] as const;
 
-/** The "⋯" menu of a student. "Editar" and "Eliminar" open a dialog through `onOpen`. */
+/** The dialogs that the menu of a student can open. */
+export type StudentDialog = 'charge' | 'edit' | 'delete';
+
+/** The "⋯" menu of a student. The cobro, "Editar" and "Eliminar" open a dialog through `onOpen`. */
 export function StudentMenu({
   student,
   onOpen,
 }: {
   student: Student;
-  onOpen: (type: 'edit' | 'delete') => void;
+  onOpen: (type: StudentDialog) => void;
 }) {
   const { mutateAsync } = useMutation(trpc.students.active.mutationOptions());
   const name = fullName(student);
@@ -61,6 +65,11 @@ export function StudentMenu({
     <ActionsMenu
       label={`Acciones de ${name}`}
       actions={[
+        {
+          label: owes(student) ? 'Cobrar deuda' : 'Registrar cobro',
+          icon: <Banknote aria-hidden />,
+          onSelect: () => onOpen('charge'),
+        },
         {
           label: 'Editar',
           icon: <Pencil aria-hidden />,

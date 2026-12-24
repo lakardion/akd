@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { words } from '../format.ts';
 import { Bone, Skeleton } from './states.tsx';
 
@@ -21,6 +22,32 @@ export const ListSkeleton = () => (
       </div>
     ))}
   </Skeleton>
+);
+
+/** The totals above a people table. It is hidden below `lg`, where there is no room for it. */
+export const SummaryStrip = ({ children }: { children: ReactNode }) => (
+  <dl className="hidden border-t px-6 lg:flex">{children}</dl>
+);
+
+/** One total of a `SummaryStrip`, with an optional note under the value. */
+export const Fact = ({
+  label,
+  note,
+  children,
+}: {
+  label: string;
+  note?: string;
+  children: ReactNode;
+}) => (
+  <div className="grow border-l py-2.5 pl-4 first:border-0 first:pl-0">
+    <dt className="text-sm text-muted-foreground">{label}</dt>
+    <dd>
+      <span className="text-xl leading-7 font-bold">{children}</span>
+      {note && (
+        <span className="block text-sm text-muted-foreground">{note}</span>
+      )}
+    </dd>
+  </div>
 );
 
 const letterOf = (lastName: string) =>
