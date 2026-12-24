@@ -79,18 +79,18 @@ function PriceForm<K extends string>({
 }
 
 function DeletePrice({
-  description,
+  body,
   onDelete,
   onClose,
 }: {
-  description: string;
+  body: string;
   onDelete: () => Promise<unknown>;
   onClose: () => void;
 }) {
   const remove = useMutation({ mutationFn: onDelete });
   return (
     <ConfirmForm
-      body={`Se elimina «${description}».`}
+      body={body}
       onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })}
       onCancel={onClose}
       error={errorText(remove.error)}
@@ -108,6 +108,7 @@ export function PriceSection<K extends string>({
   show,
   onSave,
   onDelete,
+  deleteText = (description) => `Se elimina «${description}».`,
 }: {
   title: string;
   /** Names one price in the buttons and the dialogs. */
@@ -120,6 +121,8 @@ export function PriceSection<K extends string>({
   /** Edits the price with this id, or adds one. */
   onSave: (values: Values<K>, id?: string) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
+  /** Replaces the text of the delete dialog. */
+  deleteText?: (description: string) => string;
 }) {
   const [dialog, setDialog] = useState<
     { type: 'create' } | { type: 'edit' | 'delete'; price: Price<K> }
@@ -168,7 +171,7 @@ export function PriceSection<K extends string>({
         <Modal title={titles[dialog.type]} onClose={close}>
           {dialog.type === 'delete' ? (
             <DeletePrice
-              description={dialog.price.description}
+              body={deleteText(dialog.price.description)}
               onDelete={() => onDelete(dialog.price.id)}
               onClose={close}
             />
