@@ -5,7 +5,12 @@ import worker from '../src/server/index.ts';
 
 const ISSUER = 'https://team.example.com';
 const AUD = 'aud-1';
-const env = { ACCESS_TEAM_DOMAIN: ISSUER, ACCESS_AUD: AUD };
+const env = {
+  ACCESS_TEAM_DOMAIN: ISSUER,
+  ACCESS_AUD: AUD,
+  /** Nothing listens here: `me` must not open a connection. */
+  HYPERDRIVE: { connectionString: 'postgres://u:p@127.0.0.1:1/none' },
+};
 
 const { privateKey, publicKey } = await generateKeyPair('RS256');
 const jwk = { ...(await exportJWK(publicKey)), alg: 'RS256', kid: 'k1' };

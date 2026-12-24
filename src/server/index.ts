@@ -1,9 +1,15 @@
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
+import { Kysely, PostgresDialect } from 'kysely';
+import { Pool } from 'pg';
 import { accessEmail } from './access.ts';
 import type { AccessEnv } from './access.ts';
+import type { Database } from './db/schema.ts';
 import { appRouter } from './router/index.ts';
 
-type Env = AccessEnv & { DEV_USER_EMAIL?: string };
+type Env = AccessEnv & {
+  DEV_USER_EMAIL?: string;
+  HYPERDRIVE: { connectionString: string };
+};
 
 export default {
   async fetch(request: Request, env: Env) {
@@ -19,15 +25,27 @@ export default {
     ) {
       return Response.json({ error: 'forbidden' }, { status: 403 });
     }
-    return fetchRequestHandler({
-      endpoint: '/api/trpc',
-      req: request,
-      router: appRouter,
-      createContext: () => ({
-        email,
-        logoutUrl: `${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/logout`,
+    /** A Worker cannot share a connection between requests. The pool connects at the first query. */
+    const { connectionString } = env.HYPERDRIVE;
+    const db = new Kysely<Database>({
+      dialect: new PostgresDialect({
+        pool: new Pool({ connectionString, max: 5 }),
       }),
-      onError: ({ path, error }) => console.error('trpc', path, error),
     });
+    try {
+      return await fetchRequestHandler({
+        endpoint: '/api/trpc',
+        req: request,
+        router: appRouter,
+        createContext: () => ({
+          email,
+          logoutUrl: `${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/logout`,
+          db,
+        }),
+        onError: ({ path, error }) => console.error('trpc', path, error),
+      });
+    } finally {
+      await db.destroy();
+    }
   },
 };
