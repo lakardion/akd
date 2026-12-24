@@ -1,5 +1,5 @@
-import { QueryClient } from '@tanstack/react-query';
-import { createTRPCClient, httpBatchLink } from '@trpc/client';
+import { MutationCache, QueryClient } from '@tanstack/react-query';
+import { TRPCClientError, createTRPCClient, httpBatchLink } from '@trpc/client';
 import { createTRPCOptionsProxy } from '@trpc/tanstack-react-query';
 import superjson from 'superjson';
 import type { AppRouter } from './server/router/index.ts';
@@ -18,7 +18,25 @@ export const apiFetch: typeof fetch = async (input, init) => {
   return response;
 };
 
-export const queryClient = new QueryClient();
+/** A failed input check is one too, with JSON as its text: a form must catch it first. */
+const isRefusal = (error: unknown): error is TRPCClientError<AppRouter> =>
+  error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST';
+
+/** The text to show for a failed request, if it failed. */
+export const errorText = (error: unknown) => {
+  if (!error) return undefined;
+  return isRefusal(error) ? error.message : 'Algo salió mal. Probá de nuevo.';
+};
+
+/** A write is pending until the queries on the screen are fresh again. */
+export const queryClient: QueryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onSuccess: () => queryClient.invalidateQueries(),
+  }),
+  defaultOptions: {
+    queries: { retry: (count, error) => count < 3 && !isRefusal(error) },
+  },
+});
 
 export const trpc = createTRPCOptionsProxy<AppRouter>({
   client: createTRPCClient<AppRouter>({

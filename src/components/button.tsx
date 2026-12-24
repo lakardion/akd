@@ -1,77 +1,42 @@
-import { ButtonHTMLAttributes, FC } from 'react';
-import { SizeVariant, Spinner } from './spinner';
+import type { ComponentProps } from 'react';
+import { Spinner } from './spinner.tsx';
 
-export type ButtonColorVariant = 'primary' | 'accent' | 'secondary';
-export const buttonClassByVariant: Record<ButtonColorVariant, string> = {
-  primary:
-    'bg-primary-800 hover:bg-primary-400 text-white disabled:hover:bg-primary-400',
-  accent:
-    'bg-accent hover:bg-primary-400 text-blackish-900 disabled:hover:bg-accent-300',
-  secondary:
-    'bg-secondary hover:bg-primary-200 text-blackish-900 disabled:hover:bg-secondary-300',
-};
-export const disabledBtnClasses =
-  'disabled:hover:bg-primary-800 disabled:opacity-50 disabled:cursor-not-allowed';
-export const Button: FC<
-  ButtonHTMLAttributes<HTMLButtonElement> & {
-    isLoading?: boolean;
-    spinnerSize?: SizeVariant;
-    variant?: ButtonColorVariant;
-  }
-> = ({
-  children,
-  type,
-  isLoading = false,
-  spinnerSize = 'sm',
-  className,
-  variant = 'primary',
-  ...props
-}) => {
-  return (
-    <button
-      {...props}
-      type={type ?? 'button'}
-      className={`${buttonClassByVariant[variant]} ${disabledBtnClasses} rounded-md py-1 px-2  ${className}`}
-    >
-      {isLoading ? (
-        <div className="flex w-full justify-center">
-          <Spinner size={spinnerSize} />
-        </div>
-      ) : (
-        children
-      )}
-    </button>
-  );
+const colors = {
+  primary: 'bg-primary-800 text-white',
+  accent: 'bg-accent text-blackish-900',
 };
 
-export const PillButton: FC<
-  ButtonHTMLAttributes<HTMLButtonElement> & {
-    variant?: ButtonColorVariant;
-    isLoading?: boolean;
-    spinnerSize?: SizeVariant;
-  }
-> = ({
-  className,
-  type,
+export function PillButton({
   variant = 'primary',
-  children,
   isLoading = false,
-  spinnerSize = 'sm',
+  className = '',
+  children,
   ...props
-}) => {
+}: ComponentProps<'button'> & {
+  variant?: keyof typeof colors;
+  isLoading?: boolean;
+}) {
   return (
     <button
+      type="button"
       {...props}
-      type={type ?? 'button'}
-      className={`${buttonClassByVariant[variant]} ${disabledBtnClasses} w-full rounded-lg p-3 ${className}`}
+      disabled={props.disabled || isLoading}
+      className={`flex w-full justify-center rounded-lg p-3 enabled:hover:bg-primary-400 disabled:opacity-50 ${colors[variant]} ${className}`}
     >
-      {isLoading ? (
-        <div className="flex w-full justify-center">
-          <Spinner size={spinnerSize} />
-        </div>
-      ) : (
-        children
-      )}
+      {isLoading ? <Spinner /> : children}
     </button>
   );
-};
+}
+
+/** A button with only an icon. */
+export const IconButton = ({
+  label,
+  ...props
+}: ComponentProps<'button'> & { label: string }) => (
+  <button
+    type="button"
+    aria-label={label}
+    className="text-blackish-900 hover:text-primary-400"
+    {...props}
+  />
+);

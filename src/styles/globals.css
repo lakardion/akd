@@ -50,6 +50,13 @@
   --color-accent-900: #2b4847;
 }
 
+/** Tailwind 4 leaves buttons with the default cursor. */
+@layer base {
+  button:enabled {
+    cursor: pointer;
+  }
+}
+
 input[type='number'] {
   -moz-appearance: textfield;
 }
