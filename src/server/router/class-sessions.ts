@@ -8,6 +8,7 @@ import {
   previewClassSession,
   refuse,
   saveClassSession,
+  unpaidClassSessions,
 } from '../ledger.ts';
 import { procedure, router } from './trpc.ts';
 
@@ -74,6 +75,11 @@ export const classSessionsRouter = router({
       .execute();
     return { ...rest, locked: teacher_payment_id !== null, students };
   }),
+  unpaid: procedure
+    .input(z.strictObject({ teacherId: z.uuid() }))
+    .query(({ ctx, input }) =>
+      unpaidClassSessions(ctx.db, input.teacherId).execute(),
+    ),
   delete: procedure
     .input(classSessionId)
     .mutation(({ ctx, input }) => deleteClassSession(ctx.db, input)),

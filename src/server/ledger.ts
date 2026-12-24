@@ -17,6 +17,7 @@ const decimal = (integerDigits: number) =>
 /** The sizes of the `numeric` columns. */
 const hours = decimal(6);
 const rate = decimal(10);
+const paymentMethod = z.enum(['CASH', 'TRANSFER']);
 
 export const purchaseInput = z.union([
   z.strictObject({ hourRateId: z.uuid(), hours }),
@@ -26,7 +27,7 @@ export const purchaseInput = z.union([
 export const paymentInput = z.strictObject({
   studentId: z.uuid(),
   date: z.date(),
-  paymentMethod: z.enum(['CASH', 'TRANSFER']),
+  paymentMethod,
   purchase: purchaseInput,
 });
 export const debtPaymentInput = paymentInput.omit({ purchase: true });
@@ -50,6 +51,15 @@ export const classSessionPreview = classSessionInput.extend({
 });
 
 export const classSessionId = z.strictObject({ id: z.uuid() });
+
+export const teacherPaymentSelection = z.strictObject({
+  teacherId: z.uuid(),
+  classSessionIds: z.array(z.uuid()).min(1),
+});
+export const teacherPaymentInput = teacherPaymentSelection.extend({
+  date: z.date(),
+  paymentMethod,
+});
 
 type Db = Kysely<Database>;
 type Trx = Transaction<Database>;
@@ -431,18 +441,30 @@ export async function previewClassSession(db: Db, input: ClassSessionInput) {
 }
 
 /**
- * Locks the class and returns its facts and student ids. The class lock comes
- * before the student locks in every write to a saved class, so two writes
- * cannot deadlock. The ids come from a second query, after the lock.
+ * Locks the class and returns its facts and student ids. Refuses a class that
+ * is paid to the teacher. The class lock comes before the student locks in
+ * every write to a saved class, so two writes cannot deadlock. The ids come
+ * from a second query, after the lock.
  */
 async function lockClassSession(trx: Trx, id: string) {
   const row = await trx
     .selectFrom('class_session')
-    .select(['id', 'hours', 'teacher_id', 'teacher_rate_id', 'teacher_rate'])
+    .select([
+      'id',
+      'hours',
+      'teacher_id',
+      'teacher_rate_id',
+      'teacher_rate',
+      'teacher_payment_id',
+    ])
     .where('id', '=', id)
     .forUpdate()
     .executeTakeFirst();
   if (!row) throw refuse('La clase no existe.');
+  if (row.teacher_payment_id)
+    throw refuse(
+      'La clase está pagada al profesor. Primero hay que deshacer el pago.',
+    );
   const students = await trx
     .selectFrom('class_session_student')
     .select('student_id')
@@ -464,5 +486,115 @@ export async function deleteClassSession(
     const session = await lockClassSession(trx, id);
     await lockStudents(trx, session.studentIds);
     await trx.deleteFrom('class_session').where('id', '=', id).execute();
+  });
+}
+
+/**
+ * The classes that the teacher can be paid for, oldest first. The join leaves
+ * out a class with no students. Each total is rounded before any sum.
+ */
+export function unpaidClassSessions(db: Db, teacherId: string) {
+  return db
+    .selectFrom('class_session')
+    .innerJoin(
+      'class_session_student',
+      'class_session_student.class_session_id',
+      'class_session.id',
+    )
+    .select([
+      'class_session.id',
+      'class_session.date',
+      'class_session.hours',
+      'class_session.teacher_rate as teacherRate',
+      sql<number>`count(*)::int`.as('studentCount'),
+      sql<string>`round(class_session.hours * count(*) * class_session.teacher_rate, 2)`.as(
+        'total',
+      ),
+    ])
+    .where('class_session.teacher_id', '=', teacherId)
+    .where('class_session.teacher_payment_id', 'is', null)
+    .groupBy('class_session.id')
+    .orderBy('class_session.date')
+    .orderBy('class_session.id');
+}
+
+const idInSelection = (ids: string[]) =>
+  sql<boolean>`class_session.id = any(${ids}::uuid[])`;
+
+/** Computes the total of the chosen classes. The save uses it too. */
+export async function quoteTeacherPayment(
+  db: Db,
+  { teacherId, classSessionIds }: z.infer<typeof teacherPaymentSelection>,
+) {
+  const sessions = await unpaidClassSessions(db, teacherId)
+    .where(idInSelection(classSessionIds))
+    .execute();
+  if (sessions.length !== classSessionIds.length)
+    throw refuse(
+      'Hay una clase repetida, ya pagada, sin alumnos o de otro profesor.',
+    );
+  return { value: Decimal.sum(...sessions.map((s) => s.total)).toFixed(2) };
+}
+
+/**
+ * Pays the chosen classes. The class locks come first, in id order, so an edit
+ * or another payment of the same classes cannot change the total.
+ */
+export async function createTeacherPayment(
+  db: Db,
+  { date, paymentMethod, ...selection }: z.infer<typeof teacherPaymentInput>,
+) {
+  return db.transaction().execute(async (trx) => {
+    await trx
+      .selectFrom('class_session')
+      .select('id')
+      .where(idInSelection(selection.classSessionIds))
+      .orderBy('id')
+      .forUpdate()
+      .execute();
+    const { value } = await quoteTeacherPayment(trx, selection);
+    const payment = await trx
+      .insertInto('teacher_payment')
+      .values({
+        teacher_id: selection.teacherId,
+        value,
+        date,
+        payment_method: paymentMethod,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await trx
+      .updateTable('class_session')
+      .set({ teacher_payment_id: payment.id })
+      .where(idInSelection(selection.classSessionIds))
+      .execute();
+    return payment;
+  });
+}
+
+/** Deletes the payment. Its classes become unpaid and can change again. */
+export async function undoTeacherPayment(
+  db: Db,
+  { id }: z.infer<typeof paymentId>,
+) {
+  return db.transaction().execute(async (trx) => {
+    await trx
+      .selectFrom('class_session')
+      .select('id')
+      .where('teacher_payment_id', '=', id)
+      .orderBy('id')
+      .forUpdate()
+      .execute();
+    await trx
+      .updateTable('class_session')
+      .set({ teacher_payment_id: null })
+      .where('teacher_payment_id', '=', id)
+      .execute();
+    const deleted = await trx
+      .deleteFrom('teacher_payment')
+      .where('id', '=', id)
+      .returning('id')
+      .executeTakeFirst();
+    if (!deleted) throw refuse('El pago no existe.');
   });
 }
