@@ -1,4 +1,4 @@
-import { sql, type SelectQueryBuilder } from 'kysely';
+import { sql, type RawBuilder, type SelectQueryBuilder } from 'kysely';
 import { z } from 'zod';
 import { words } from '../../format.ts';
 
@@ -26,17 +26,35 @@ export async function readPage<DB, TB extends keyof DB, O>(
 /** A month as `yyyy-MM`. */
 export const month = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/);
 
+const zone = sql.lit('America/Argentina/Buenos_Aires');
+
 /** True for an instant in the month, in Argentine time. */
 export const inMonth = (column: string, value: z.infer<typeof month>) => {
   const start = sql`${`${value}-01`}::timestamp`;
-  const zone = sql.lit('America/Argentina/Buenos_Aires');
   return sql<boolean>`${sql.ref(column)} >= ${start} at time zone ${zone}
     and ${sql.ref(column)} < (${start} + interval '1 month') at time zone ${zone}`;
 };
 
-/** The full name with no accents, in lowercase. */
-const plainName = sql`lower(regexp_replace(
-  normalize(name || ' ' || last_name, NFD), '[\u0300-\u036f]', '', 'g'))`;
+/**
+ * True for a class that has ended. A running class is a coming one. The query
+ * must have the table `class_session`.
+ */
+export const isGiven = sql<boolean>`class_session.date
+  + class_session.hours * interval '1 hour' <= now()`;
+
+/**
+ * True for a class that started before this month, in Argentine time. The query
+ * must have the table `class_session`.
+ */
+export const isBeforeThisMonth = sql<boolean>`class_session.date
+  < date_trunc('month', now() at time zone ${zone}) at time zone ${zone}`;
+
+/** The text with no accents, in lowercase. */
+export const plain = (text: RawBuilder<unknown>) =>
+  sql`lower(regexp_replace(
+  normalize(${text}, NFD), '[\u0300-\u036f]', '', 'g'))`;
+
+const plainName = plain(sql`name || ' ' || last_name`);
 
 /**
  * Matches when every typed word is in the full name, in any order, with no

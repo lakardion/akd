@@ -1,15 +1,18 @@
 import { Decimal } from 'decimal.js';
-import { sql, type Kysely, type Updateable } from 'kysely';
+import { sql, type Kysely, type RawBuilder, type Updateable } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { z } from 'zod';
 import type { Database, TeacherTable } from '../db/schema.ts';
-import { refuse, unpaidClassSessions } from '../ledger.ts';
+import { allUnpaidClassSessions, refuse } from '../ledger.ts';
 import {
   PAGE_SIZE,
   cursor,
   inMonth,
+  isBeforeThisMonth,
+  isGiven,
   month,
   nameContains,
+  plain,
   readPage,
   searchText,
 } from './queries.ts';
@@ -48,6 +51,47 @@ const teachersByName = (db: Kysely<Database>, query: string) =>
     .orderBy('name')
     .orderBy('id');
 
+const given = sql`owed.is_given`;
+const due = sql`owed.is_given and owed.is_before_this_month`;
+const coming = sql`not owed.is_given`;
+const amountWhere = (condition: RawBuilder<unknown>) =>
+  sql<string>`coalesce(sum(owed.total) filter (where ${condition}), 0.00)`;
+const classesWhere = (condition: RawBuilder<unknown>) =>
+  sql<number>`(count(owed.id) filter (where ${condition}))::int`;
+
+/**
+ * One row for each teacher. Given plus coming is all that is owed. Due is the
+ * part of given from before this month.
+ */
+const teacherRows = (db: Kysely<Database>) =>
+  db
+    .selectFrom('teacher')
+    .leftJoin(
+      allUnpaidClassSessions(db)
+        .select([
+          'class_session.teacher_id',
+          isGiven.as('is_given'),
+          isBeforeThisMonth.as('is_before_this_month'),
+        ])
+        .as('owed'),
+      'owed.teacher_id',
+      'teacher.id',
+    )
+    .groupBy('teacher.id')
+    .select([
+      'teacher.id',
+      'teacher.name',
+      'teacher.last_name as lastName',
+      'teacher.is_active as isActive',
+      amountWhere(given).as('givenAmount'),
+      classesWhere(given).as('givenClasses'),
+      amountWhere(due).as('dueAmount'),
+      classesWhere(due).as('dueClasses'),
+      amountWhere(coming).as('comingAmount'),
+      classesWhere(coming).as('comingClasses'),
+      sql<Date | null>`min(owed.date)`.as('unpaidSince'),
+    ]);
+
 export const teachersRouter = router({
   /** An infinite query adds `direction` to the input, so it is not strict. */
   allSearch: procedure
@@ -81,17 +125,21 @@ export const teachersRouter = router({
       .executeTakeFirstOrThrow();
     return count;
   }),
+  list: procedure.query(({ ctx }) =>
+    teacherRows(ctx.db)
+      .orderBy(plain(sql`teacher.last_name`))
+      .orderBy(plain(sql`teacher.name`))
+      .orderBy('teacher.id')
+      .execute(),
+  ),
   single: procedure.input(teacherId).query(async ({ ctx, input }) => {
-    const teacher = await ctx.db
-      .selectFrom('teacher')
-      .select(['id', 'name', 'last_name as lastName', 'is_active as isActive'])
-      .where('id', '=', input.id)
+    const teacher = await teacherRows(ctx.db)
+      .where('teacher.id', '=', input.id)
       .executeTakeFirst();
     if (!teacher) throw refuse('El profesor no existe.');
-    const unpaid = await unpaidClassSessions(ctx.db, input.id).execute();
-    const amountOwed = Decimal.sum(
-      0,
-      ...unpaid.map((row) => row.total),
+    const amountOwed = Decimal.add(
+      teacher.givenAmount,
+      teacher.comingAmount,
     ).toFixed(2);
     return { ...teacher, amountOwed };
   }),
