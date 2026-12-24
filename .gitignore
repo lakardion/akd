@@ -5,9 +5,8 @@
 npm-debug.log*
 .pnpm-debug.log*
 
-# database
-/prisma/db.sqlite
-/prisma/db.sqlite-journal
+# database backups
+*.dump
 
 # local env files
 .env
