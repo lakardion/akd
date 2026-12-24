@@ -11,9 +11,9 @@ import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { Modal } from '../../components/modal.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
-import { methodLabels } from '../../components/payment-form.tsx';
 import { Spinner } from '../../components/spinner.tsx';
 import { AddTeacherPayment } from '../../components/teacher-payments.tsx';
+import { methodLabels } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
 import { errorText, trpc } from '../../trpc.ts';
 

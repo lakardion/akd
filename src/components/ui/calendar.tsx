@@ -69,6 +69,12 @@ function CalendarBody({
         >
           <ChevronLeftIcon className="size-4" />
         </CalendarPrimitive.CalendarPrevious>
+        {/** In the caption of the grid, axe reports a heading inside a table. */}
+        {captionLayout === 'label' && (
+          <CalendarPrimitive.CalendarHeading
+            className={cn('font-semibold select-none', months > 1 && 'sr-only')}
+          />
+        )}
         <CalendarPrimitive.CalendarNext
           aria-label="Mes siguiente"
           className={cn(
@@ -110,20 +116,13 @@ function CalendarMonth({
     >
       {(grid) => (
         <>
-          <caption className="mb-4">
+          <caption className="mb-1 lg:mb-4">
             <div className="flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)">
               {captionLayout === 'dropdown' && offset === 0 ? (
                 <span className="flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium">
                   <CalendarDropdown kind="month" />
                   <CalendarDropdown kind="year" />
                 </span>
-              ) : offset === 0 ? (
-                <CalendarPrimitive.CalendarHeading
-                  className={cn(
-                    'text-sm font-medium select-none',
-                    months > 1 && 'sr-only',
-                  )}
-                />
               ) : null}
               {months > 1 && captionLayout === 'label' && (
                 <span
@@ -145,7 +144,7 @@ function CalendarMonth({
               </CalendarPrimitive.CalendarWeekday>
             )}
           </CalendarPrimitive.CalendarWeekdays>
-          <CalendarPrimitive.CalendarWeeks className="[&>tr]:mt-2 [&>tr]:flex [&>tr]:w-full [&>tr>td]:flex-1">
+          <CalendarPrimitive.CalendarWeeks className="[&>tr]:flex [&>tr]:w-full lg:[&>tr]:mt-2 [&>tr>td]:flex-1">
             {(cell) => <CalendarDay value={cell.date} />}
           </CalendarPrimitive.CalendarWeeks>
         </>
@@ -213,7 +212,7 @@ function CalendarDay({
             data-range-middle={isMiddle}
             className={cn(
               buttonVariants({ variant: 'ghost', size: 'icon' }),
-              'relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-focus-visible/day:relative group-focus-visible/day:z-10 group-focus-visible/day:border-ring group-focus-visible/day:ring-[3px] group-focus-visible/day:ring-ring/50 data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-muted data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70',
+              'relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-focus-visible/day:outline-2 group-focus-visible/day:outline-offset-2 group-focus-visible/day:outline-ring data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-muted data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70',
             )}
           >
             {typeof children === 'function'

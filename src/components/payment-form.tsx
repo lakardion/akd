@@ -1,12 +1,10 @@
 import { startOfToday } from 'date-fns';
 import { useState, type ReactNode } from 'react';
+import { methodLabels, type Method } from '../format.ts';
 import { PillButton } from './button.tsx';
 import { DatePicker } from './form/date-picker.tsx';
 import { Select } from './form/select.tsx';
 import { ValidationError } from './form/validation-error.tsx';
-
-export const methodLabels = { CASH: 'Efectivo', TRANSFER: 'Transferencia' };
-type PaymentMethod = keyof typeof methodLabels;
 
 /** What every payment has: date, method and total. The children choose what it pays. */
 export function PaymentForm({
@@ -22,12 +20,12 @@ export function PaymentForm({
   error?: string;
   /** During the save, and while the total loads: nobody saves an amount that is not on the screen. */
   isPending: boolean;
-  onSave: (payment: { date: Date; paymentMethod: PaymentMethod }) => void;
+  onSave: (payment: { date: Date; paymentMethod: Method }) => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
   const [date, setDate] = useState(startOfToday);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
+  const [paymentMethod, setPaymentMethod] = useState<Method>('CASH');
   return (
     <form
       onSubmit={(e) => {
@@ -41,7 +39,7 @@ export function PaymentForm({
       <Select
         label="Medio de pago"
         value={paymentMethod}
-        onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+        onChange={(e) => setPaymentMethod(e.target.value as Method)}
       >
         {Object.entries(methodLabels).map(([method, label]) => (
           <option key={method} value={method}>
