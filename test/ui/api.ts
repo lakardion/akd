@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { fullName } from '../../src/format.ts';
 
 const headers = { 'X-Requested-With': 'XMLHttpRequest' };
 
@@ -47,3 +48,24 @@ export const refuse = (page: Page, procedure: RegExp, message: string) =>
       ]),
     }),
   );
+
+/** A student with no payment and no class, with a name that no other has. */
+export async function makeStudent(page: Page) {
+  const suffix = Math.random().toString(36).slice(2, 8);
+  const student = { name: 'Prueba', lastName: `Zeta${suffix}` };
+  const response = await post(page, 'students.create', student);
+  const { id } = (await response.json()).result.data.json;
+  return { id: id as string, ...student, label: fullName(student) };
+}
+
+/** Replaces the answer of one procedure. The call can travel in a batch, so only its own answer changes. */
+export const answer = (page: Page, procedure: string, data: unknown) =>
+  page.route(new RegExp(procedure.replace('.', '\\.')), async (route) => {
+    const response = await route.fetch();
+    const names = decodeURIComponent(
+      new URL(route.request().url()).pathname.split('/api/trpc/')[1]!,
+    ).split(',');
+    const body = await response.json();
+    body[names.indexOf(procedure)] = { result: { data: { json: data } } };
+    await route.fulfill({ response, json: body });
+  });

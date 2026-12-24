@@ -8,7 +8,7 @@ import {
   moneyText,
   thisMonth,
 } from '../../src/format.ts';
-import { post, read, refuse } from './api.ts';
+import { answer, makeStudent, post, read, refuse } from './api.ts';
 import {
   expectAccessible,
   expectNoSidewaysScroll,
@@ -32,15 +32,6 @@ failOnPageFailures(
 const list = (page: Page): Promise<Student[]> => read(page, 'students.list');
 const single = (page: Page, id: string): Promise<Student> =>
   read(page, 'students.single', { id });
-
-/** A student with no payment and no class, with a name that no other has. */
-async function makeStudent(page: Page) {
-  const suffix = Math.random().toString(36).slice(2, 8);
-  const student = { name: 'Prueba', lastName: `Zeta${suffix}` };
-  const response = await post(page, 'students.create', student);
-  const { id } = (await response.json()).result.data.json;
-  return { id: id as string, ...student, label: fullName(student) };
-}
 
 const rowOf = (page: Page, label: string) =>
   page.getByRole('row').filter({
@@ -82,19 +73,8 @@ const searchOf = (page: Page) =>
   page.getByRole('searchbox', { name: 'Buscar alumnos' });
 const listCall = /students\.list/;
 
-/** The call can travel in a batch, so only its own answer changes. */
-const answerWith = (page: Page, answer: Student[]) =>
-  page.route(listCall, async (route) => {
-    const response = await route.fetch();
-    const names = decodeURIComponent(
-      new URL(route.request().url()).pathname.split('/api/trpc/')[1]!,
-    ).split(',');
-    const body = await response.json();
-    body[names.indexOf('students.list')] = {
-      result: { data: { json: answer } },
-    };
-    await route.fulfill({ response, json: body });
-  });
+const answerWith = (page: Page, rows: Student[]) =>
+  answer(page, 'students.list', rows);
 const menuOf = (page: Page, label: string) =>
   page.getByRole('button', { name: `Acciones de ${label}` });
 

@@ -19,7 +19,9 @@ export const apiFetch: typeof fetch = async (input, init) => {
 };
 
 /** A failed input check is one too, with JSON as its text: a form must catch it first. */
-const isRefusal = (error: unknown): error is TRPCClientError<AppRouter> =>
+export const isRefusal = (
+  error: unknown,
+): error is TRPCClientError<AppRouter> =>
   error instanceof TRPCClientError && error.data?.code === 'BAD_REQUEST';
 
 /** The text to show for a failed request, if it failed. */
