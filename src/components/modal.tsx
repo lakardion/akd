@@ -26,9 +26,10 @@ export function Modal({
       aria-labelledby={titleId}
       onClose={onClose}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      className="m-auto w-full rounded-lg bg-white drop-shadow-2xl outline-none backdrop:bg-gray-300/50 backdrop:backdrop-blur-sm md:w-md"
+      className="m-auto w-full flex-col overflow-hidden rounded-lg bg-white drop-shadow-2xl outline-none backdrop:bg-gray-300/50 backdrop:backdrop-blur-sm open:flex md:w-md"
     >
-      <div className="flex flex-col gap-3 p-3">
+      {/** It scrolls here: a press on a scrollbar of the dialog itself would close it. */}
+      <div className="flex flex-col gap-3 overflow-y-auto p-3">
         <h1 id={titleId} className="text-center text-3xl">
           {title}
         </h1>

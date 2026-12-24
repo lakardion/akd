@@ -22,7 +22,6 @@
   ],
   "exclude": [
     "src/pages",
-    "src/components/class-sessions",
     "src/components/dashboard",
     "src/components/indeterminate-checkbox.tsx",
     "src/components/layout.tsx",
