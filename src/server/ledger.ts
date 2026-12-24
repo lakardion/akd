@@ -41,6 +41,8 @@ export const classSessionInput = z.strictObject({
   ),
 });
 
+export const classSessionId = z.strictObject({ id: z.uuid() });
+
 type Db = Kysely<Database>;
 type Trx = Transaction<Database>;
 type ClassSessionInput = z.infer<typeof classSessionInput>;
@@ -52,7 +54,7 @@ type Shortfall = {
 };
 
 /** The form shows the message, so it is in Spanish. */
-const refuse = (message: string) =>
+export const refuse = (message: string) =>
   new TRPCError({ code: 'BAD_REQUEST', message });
 
 /** One line of money: hours times rate, rounded half up to 2 places. */
@@ -241,4 +243,41 @@ export async function previewClassSession(db: Db, input: ClassSessionInput) {
   } finally {
     await trx.rollback().execute();
   }
+}
+
+/**
+ * Locks the class and returns its student ids. The class lock comes before the
+ * student locks in every write to a saved class, so two writes cannot deadlock.
+ * The ids come from a second query, after the lock.
+ */
+async function lockClassSession(trx: Trx, id: string) {
+  const row = await trx
+    .selectFrom('class_session')
+    .select('id')
+    .where('id', '=', id)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!row) throw refuse('La clase no existe.');
+  const students = await trx
+    .selectFrom('class_session_student')
+    .select('student_id')
+    .where('class_session_id', '=', id)
+    .execute();
+  return { ...row, studentIds: students.map((s) => s.student_id) };
+}
+
+/**
+ * Deletes the class. The cascade removes its students and their debts, so the
+ * hours go back to the students. The student locks stop a debt payment that
+ * runs at the same time.
+ */
+export async function deleteClassSession(
+  db: Db,
+  { id }: z.infer<typeof classSessionId>,
+) {
+  return db.transaction().execute(async (trx) => {
+    const session = await lockClassSession(trx, id);
+    await lockStudents(trx, session.studentIds);
+    await trx.deleteFrom('class_session').where('id', '=', id).execute();
+  });
 }
