@@ -33,6 +33,9 @@ export async function ledger(db: Kysely<Database>) {
   ) =>
     api.payments.create({ studentId, date, paymentMethod: 'CASH', purchase });
 
+  const payDebt = (studentId: string) =>
+    api.payments.payDebtTotal({ studentId, date, paymentMethod: 'CASH' });
+
   return {
     api,
     facts,
@@ -48,6 +51,7 @@ export async function ledger(db: Kysely<Database>) {
       return id;
     },
     pay,
+    payDebt,
     attend: (studentId: string, hours: string, rate?: string) =>
       api.classSessions.create({
         ...facts,

@@ -105,3 +105,28 @@ test(
     assert.deepEqual(account, [0, 1, 1000]);
   },
 );
+
+test('two debt payments at once give one payment', { skip }, async () => {
+  const account = await overlap(
+    '3',
+    /no tiene deudas/,
+    async ({ attend, payDebt }, ana) => {
+      await attend(ana, '5', '1000');
+      return () => payDebt(ana);
+    },
+  );
+  assert.deepEqual(account, [0, 0, 0]);
+});
+
+test('two undos of one payment at once undo it once', { skip }, async () => {
+  const account = await overlap(
+    '1',
+    /El pago no existe/,
+    async ({ api, addRate, pay }, ana) => {
+      const hourRateId = await addRate('STUDENT', '100');
+      const { id } = await pay(ana, { hourRateId, hours: '10' });
+      return () => api.payments.undo({ id });
+    },
+  );
+  assert.deepEqual(account, [1, 0, 0]);
+});
