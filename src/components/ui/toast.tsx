@@ -4,6 +4,7 @@ import * as React from 'react';
 import * as ToastPrimitive from '@ui-sdk/react/toast';
 import { cn } from 'cn';
 
+import { ButtonLink } from '../button-link.tsx';
 import { Button } from './button.tsx';
 import {
   XIcon,
@@ -24,7 +25,7 @@ function ToastRegion({
   return (
     <ToastPrimitive.ToastRegion
       className={cn(
-        'pointer-events-none fixed inset-x-4 top-auto bottom-20 z-50 m-0 mx-auto w-auto max-w-sm overflow-visible border-0 bg-transparent p-0 outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full lg:bottom-4',
+        'pointer-events-none fixed inset-x-4 top-16 bottom-auto z-50 m-0 mx-auto w-auto max-w-sm overflow-visible border-0 bg-transparent p-0 outline-none lg:top-auto lg:right-auto lg:bottom-4 lg:mx-0 lg:w-full',
         className,
       )}
       {...props}
@@ -39,21 +40,13 @@ function Toast({
   return (
     <ToastPrimitive.Toast
       className={cn(
-        'group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-lg bg-toast text-toast-foreground shadow-float will-change-transform outline-none select-none [--ring:var(--toast-foreground)] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
-        '[--gap:0.75rem] [--height:var(--toast-front-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset,0px)*-1+calc(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-y,0px))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] [--shrink:calc(1-var(--scale))]',
-        'h-(--height) [transform:translateX(var(--toast-swipe-x,0px))_translateY(calc(var(--toast-swipe-y,0px)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_500ms_cubic-bezier(0.22,1,0.36,1),opacity_500ms,height_150ms] data-swiping:transition-none',
+        'group/toast pointer-events-auto absolute right-0 bottom-0 z-[calc(1000-var(--toast-index))] w-full origin-bottom rounded-lg bg-toast text-toast-foreground shadow-float -outline-offset-4 select-none [--ring:var(--toast-foreground)] in-data-[side=top]:top-0 in-data-[side=top]:bottom-auto in-data-[side=top]:origin-top',
+        /** The stack grows away from the edge of the window: up from the bottom, down from the top. */
+        '[--away:-1] [--gap:0.75rem] [--height:var(--toast-front-height,var(--toast-height))] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.1)))] in-data-[side=top]:[--away:1]',
+        '[--y:calc(var(--toast-index)*var(--peek)+(1-var(--scale))*var(--height))] data-expanded:[--scale:1] data-expanded:[--y:calc(var(--toast-offset,0px)+var(--toast-index)*var(--gap))]',
+        'h-(--height) [transform:translate(var(--toast-swipe-x,0px),calc(var(--toast-swipe-y,0px)+var(--away)*var(--y)))_scale(var(--scale))] [transition:transform_200ms,opacity_200ms,height_150ms] data-expanded:h-(--toast-height) data-swiping:transition-none',
         "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
-        'data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-x,0px))_translateY(var(--offset-y))]',
-        'data-starting-style:[transform:translateY(150%)]',
-        '[&[data-ending-style]:not([data-swipe-direction])]:[transform:translateY(150%)]',
-        'data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-y,0px)+150%))]',
-        'data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-x,0px)-150%))_translateY(var(--offset-y))]',
-        'data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-x,0px)+150%))_translateY(var(--offset-y))]',
-        'data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-y,0px)-150%))]',
-        'data-expanded:data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-y,0px)+150%))]',
-        'data-expanded:data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-x,0px)-150%))_translateY(var(--offset-y))]',
-        'data-expanded:data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-x,0px)+150%))_translateY(var(--offset-y))]',
-        'data-expanded:data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-y,0px)-150%))]',
+        'data-ending-style:opacity-0 data-starting-style:opacity-0',
         className,
       )}
       {...props}
@@ -66,7 +59,7 @@ function ToastContent({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="toast-content"
       className={cn(
-        'flex h-full items-center gap-3 overflow-hidden py-2 pr-1 pl-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] group-not-data-front/toast:opacity-0 group-data-expanded/toast:opacity-100',
+        'flex h-full items-center gap-3 overflow-hidden py-2 pr-1 pl-4 group-not-data-front/toast:invisible group-data-expanded/toast:visible',
         className,
       )}
       {...props}
@@ -167,16 +160,38 @@ function ToastIcon({ type }: { type: string | undefined }) {
   );
 }
 
+const desktop = '(min-width: 64rem)';
+const onDesktopChange = (listener: () => void) => {
+  const media = matchMedia(desktop);
+  media.addEventListener('change', listener);
+  return () => media.removeEventListener('change', listener);
+};
+
+/** A toast can link to what was saved, with `action: { label, href }`. */
+const actionLook = (href?: string) =>
+  href ? <ButtonLink to={href} variant="link" size="sm" /> : undefined;
+
+/** At the bottom left, or below the top bar of a phone, so that no toast covers the footer of a sheet. */
 function Toaster({
   children,
   ...props
 }: Omit<React.ComponentProps<typeof ToastPrimitive.ToastRegion>, 'children'> & {
   children?: React.ReactNode;
 }) {
+  const isDesktop = React.useSyncExternalStore(
+    onDesktopChange,
+    () => matchMedia(desktop).matches,
+  );
   return (
     <>
       {children}
-      <ToastRegion {...props}>
+      <ToastRegion
+        aria-label="Avisos"
+        pendingAnnouncement="Cargando"
+        side={isDesktop ? 'bottom' : 'top'}
+        align="start"
+        {...props}
+      >
         {(toastItem) => (
           <Toast>
             <ToastContent>
@@ -185,7 +200,7 @@ function Toaster({
                 <ToastTitle />
                 <ToastDescription />
               </div>
-              <ToastAction />
+              <ToastAction render={actionLook(toastItem.action?.href)} />
               <ToastClose />
             </ToastContent>
           </Toast>

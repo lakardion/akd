@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, createRootRoute } from '@tanstack/react-router';
 import { AkdPhrase } from '../components/akd-phrase.tsx';
+import { Toaster } from '../components/ui/toast.tsx';
 import { trpc } from '../trpc.ts';
 
 const routes = [
@@ -49,6 +50,7 @@ function Root() {
       <main className="flex grow justify-center overflow-hidden">
         <Outlet />
       </main>
+      <Toaster />
     </div>
   );
 }
