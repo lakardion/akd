@@ -1,5 +1,6 @@
 import { classSessionsRouter } from './class-sessions.ts';
 import { paymentsRouter } from './payments.ts';
+import { studentsRouter } from './students.ts';
 import { teacherPaymentsRouter } from './teacher-payments.ts';
 import { procedure, router } from './trpc.ts';
 
@@ -10,6 +11,7 @@ export const appRouter = router({
   })),
   classSessions: classSessionsRouter,
   payments: paymentsRouter,
+  students: studentsRouter,
   teacherPayments: teacherPaymentsRouter,
 });
 

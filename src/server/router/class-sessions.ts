@@ -10,9 +10,8 @@ import {
   saveClassSession,
   unpaidClassSessions,
 } from '../ledger.ts';
+import { PAGE_SIZE } from './queries.ts';
 import { procedure, router } from './trpc.ts';
-
-const PAGE_SIZE = 15;
 
 export const classSessionsRouter = router({
   /** An infinite query adds `direction` to the input, so it is not strict. */

@@ -41,10 +41,10 @@ export async function ledger(db: Kysely<Database>) {
     facts,
     addRate,
     /** Adds a student who has these hours. */
-    async addStudent(hours?: string, name = 'Ana') {
+    async addStudent(hours?: string, name = 'Ana', lastName = 'Lopez') {
       const { id } = await db
         .insertInto('student')
-        .values({ name, last_name: 'Lopez' })
+        .values({ name, last_name: lastName })
         .returning('id')
         .executeTakeFirstOrThrow();
       if (hours) await pay(id, { hourRateId: freeRateId, hours });
