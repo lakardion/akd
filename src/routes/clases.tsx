@@ -1,8 +1,9 @@
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { createFileRoute } from '@tanstack/react-router';
 import { format } from 'date-fns';
 import { Lock, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { AddClass } from '../components/add-class.tsx';
 import { IconButton, PillButton } from '../components/button.tsx';
 import { ClassForm } from '../components/class-form.tsx';
 import { ConfirmForm } from '../components/confirm-form.tsx';
@@ -34,36 +35,16 @@ function DeleteClass({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-/** Tells what is missing to add a class, with a link to the page of each. */
-const Blocked = () => (
-  <p role="status" className="rounded-lg bg-accent-500 p-2 text-sm italic">
-    Para agregar una clase hacen falta un{' '}
-    <Link to="/profesores" className="underline">
-      profesor activo
-    </Link>{' '}
-    y un{' '}
-    <Link to="/precios/profesores" className="underline">
-      precio de profesor
-    </Link>
-    .
-  </p>
-);
-
 const titles = {
-  create: 'Agregar clase',
   edit: 'Editar clase',
   delete: '¿Eliminar clase?',
 };
 
 function Classes() {
-  const [dialog, setDialog] = useState<
-    { type: 'create' } | { type: 'edit' | 'delete'; id: string }
-  >();
-  const teacherCount = useQuery(trpc.teachers.count.queryOptions());
-  const teacherRates = useQuery(
-    trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }),
-  );
-  const isBlocked = teacherCount.data === 0 || teacherRates.data?.length === 0;
+  const [dialog, setDialog] = useState<{
+    type: 'edit' | 'delete';
+    id: string;
+  }>();
   const list = useInfiniteQuery(
     trpc.classSessions.all.infiniteQueryOptions(
       {},
@@ -75,13 +56,7 @@ function Classes() {
 
   return (
     <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
-      {isBlocked && <Blocked />}
-      <PillButton
-        disabled={isBlocked}
-        onClick={() => setDialog({ type: 'create' })}
-      >
-        Agregar clase
-      </PillButton>
+      <AddClass />
       <div className="flex grow flex-col items-center gap-3 overflow-auto">
         {list.isPending && <Spinner />}
         {classes?.length === 0 && <p>No hay clases para mostrar</p>}
@@ -142,7 +117,6 @@ function Classes() {
       </div>
       {dialog && (
         <Modal title={titles[dialog.type]} onClose={close}>
-          {dialog.type === 'create' && <ClassForm onClose={close} />}
           {dialog.type === 'edit' && (
             <EditClass id={dialog.id} onClose={close} />
           )}
