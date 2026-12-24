@@ -4,7 +4,7 @@ import { appRouter } from '../src/server/router/index.ts';
 
 const date = new Date('2026-12-01T12:00:00Z');
 
-/** Short actions for the ledger tests. Payments go through the API. */
+/** Short actions for the ledger tests. Ledger writes go through the API. */
 export async function ledger(db: Kysely<Database>) {
   const api = appRouter.createCaller({ db, email: '', logoutUrl: '' });
   const addRate = async (type: 'TEACHER' | 'STUDENT', rate: string) =>
@@ -15,6 +15,16 @@ export async function ledger(db: Kysely<Database>) {
         .returning('id')
         .executeTakeFirstOrThrow()
     ).id;
+  const teacher = await db
+    .insertInto('teacher')
+    .values({ name: 'Bo', last_name: 'Diaz' })
+    .returning('id')
+    .executeTakeFirstOrThrow();
+  const facts = {
+    date,
+    teacherId: teacher.id,
+    teacherRateId: await addRate('TEACHER', '500'),
+  };
   const freeRateId = await addRate('STUDENT', '0');
 
   const pay = (
@@ -25,18 +35,25 @@ export async function ledger(db: Kysely<Database>) {
 
   return {
     api,
+    facts,
     addRate,
     /** Adds a student who has these hours. */
-    async addStudent(hours?: string) {
+    async addStudent(hours?: string, name = 'Ana') {
       const { id } = await db
         .insertInto('student')
-        .values({ name: 'Ana', last_name: 'Lopez' })
+        .values({ name, last_name: 'Lopez' })
         .returning('id')
         .executeTakeFirstOrThrow();
       if (hours) await pay(id, { hourRateId: freeRateId, hours });
       return id;
     },
     pay,
+    attend: (studentId: string, hours: string, rate?: string) =>
+      api.classSessions.create({
+        ...facts,
+        hours,
+        students: [{ studentId, rate }],
+      }),
     /** Balance, unpaid debt hours and amount owed. */
     async account(studentId: string) {
       const row = await db
