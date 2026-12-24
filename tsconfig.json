@@ -30,7 +30,6 @@
     "src/server/env.mjs",
     "src/server/env-schema.mjs",
     "src/server/router/admin.ts",
-    "src/server/router/analytics.ts",
     "src/server/router/auth.ts",
     "src/server/router/context.ts",
     "src/server/router/class-session",

@@ -1,3 +1,4 @@
+import { analyticsRouter } from './analytics.ts';
 import { classSessionsRouter } from './class-sessions.ts';
 import { paymentsRouter } from './payments.ts';
 import { ratesRouter } from './rates.ts';
@@ -11,6 +12,7 @@ export const appRouter = router({
     email: ctx.email,
     logoutUrl: ctx.logoutUrl,
   })),
+  analytics: analyticsRouter,
   classSessions: classSessionsRouter,
   payments: paymentsRouter,
   rates: ratesRouter,
