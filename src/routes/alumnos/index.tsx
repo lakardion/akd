@@ -15,6 +15,7 @@ import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { Input } from '../../components/form/input.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { Modal } from '../../components/modal.tsx';
+import { PageHeader } from '../../components/page-header.tsx';
 import { PersonRow } from '../../components/person-row.tsx';
 import { SearchInput } from '../../components/search-input.tsx';
 import { Spinner } from '../../components/spinner.tsx';
@@ -180,6 +181,7 @@ function Students() {
 
   return (
     <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
+      <PageHeader title="Alumnos" />
       <PillButton onClick={() => setDialog({ type: 'create' })}>
         Agregar alumno
       </PillButton>

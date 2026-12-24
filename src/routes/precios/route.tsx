@@ -1,4 +1,5 @@
 import { Link, Outlet, createFileRoute } from '@tanstack/react-router';
+import { PageHeader } from '../../components/page-header.tsx';
 
 const tabs = [
   { to: '/precios/alumnos', label: 'Alumnos' },
@@ -7,8 +8,8 @@ const tabs = [
 
 function Prices() {
   return (
-    <section className="flex w-full max-w-2xl flex-col gap-3 overflow-auto p-4">
-      <h1 className="text-center text-2xl">Precios</h1>
+    <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
+      <PageHeader title="Precios" />
       <nav
         aria-label="Precios"
         className="flex shrink-0 overflow-hidden rounded-full border border-blackish-600"

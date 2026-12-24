@@ -8,13 +8,13 @@ import {
   thisMonth,
   type Method,
 } from '../format.ts';
-import { getTheme, setTheme, type Theme } from '../theme.ts';
 import { ActionsMenu } from './actions-menu.tsx';
 import { ButtonLink } from './button-link.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
 import { MonthPicker } from './month-picker.tsx';
+import { PageHeader } from './page-header.tsx';
 import { PeoplePicker, PersonPicker, type Person } from './person-picker.tsx';
 import {
   Bone,
@@ -43,14 +43,10 @@ import {
 import { RadioGroup, RadioGroupItem } from './ui/radio-group.tsx';
 import { Separator } from './ui/separator.tsx';
 import { toast } from './ui/toast.tsx';
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.tsx';
 import { DateText, DebtMark, Hours, Money, PersonName } from './values.tsx';
 
 const person = { name: 'Abril', lastName: 'Acuña' };
-const themes: [Theme, string][] = [
-  ['system', 'Sistema'],
-  ['light', 'Claro'],
-  ['dark', 'Oscuro'],
-];
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="flex flex-col gap-3 border-t py-6">
@@ -322,27 +318,16 @@ function ConfirmDemo({
 
 /** Each shared part in its states, for development. */
 export function Gallery() {
-  const [theme, choose] = useState(getTheme);
   return (
-    <div className="w-full max-w-4xl overflow-y-auto px-5 py-6">
-      <h1 className="text-[28px] font-extrabold [font-stretch:125%]">
-        Componentes
-      </h1>
-      <div role="group" aria-label="Tema" className="flex gap-3 py-6">
-        {themes.map(([value, label]) => (
-          <Button
-            key={value}
-            variant={theme === value ? 'secondary' : 'outline'}
-            aria-pressed={theme === value}
-            onClick={() => {
-              setTheme(value);
-              choose(value);
-            }}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
+    <div className="w-full max-w-4xl px-5 py-6">
+      <PageHeader title="Componentes">
+        <Tooltip>
+          <TooltipTrigger render={<Button variant="outline" />}>
+            Con ayuda
+          </TooltipTrigger>
+          <TooltipContent>La acción principal de la página</TooltipContent>
+        </Tooltip>
+      </PageHeader>
       <Part title="Botones">
         <Button>Guardar clase</Button>
         <Button variant="secondary">Nuevo</Button>

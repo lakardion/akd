@@ -1,58 +1,27 @@
-import { useQuery } from '@tanstack/react-query';
-import { Link, Outlet, createRootRoute } from '@tanstack/react-router';
-import { AkdPhrase } from '../components/akd-phrase.tsx';
+import { Outlet, createRootRoute } from '@tanstack/react-router';
+import { AppShell } from '../components/app-shell.tsx';
+import { ButtonLink } from '../components/button-link.tsx';
+import { PageHeader } from '../components/page-header.tsx';
 import { Toaster } from '../components/ui/toast.tsx';
-import { trpc } from '../trpc.ts';
 
-const routes = [
-  { to: '/alumnos', label: 'alumnos' },
-  { to: '/profesores', label: 'profesores' },
-  { to: '/precios', label: 'precios' },
-  { to: '/clases', label: 'Clases' },
-] as const;
+const Root = () => (
+  <>
+    <AppShell>
+      <Outlet />
+    </AppShell>
+    <Toaster />
+  </>
+);
 
-function Root() {
-  const me = useQuery(trpc.me.queryOptions());
-  return (
-    <div className="flex h-screen flex-col">
-      <header className="w-full pb-1 text-accent-900">
-        <section className="flex w-full justify-between p-2">
-          <Link to="/" className="flex items-baseline gap-2">
-            <AkdPhrase size={150} className="fill-primary-600" />
-            <span className="bg-linear-to-r from-primary to-blackish bg-clip-text text-transparent">
-              Reg&amp;Stats
-            </span>
-          </Link>
-          <section className="flex items-baseline gap-3">
-            {me.data ? (
-              <>
-                <span>{me.data.email}</span>
-                <a href={me.data.logoutUrl}>Logout</a>
-              </>
-            ) : (
-              me.isError && <span>No se pudo cargar el usuario</span>
-            )}
-          </section>
-        </section>
-        <nav className="flex w-full gap-3 border border-gray-200 border-b-blackish-900/50 p-2">
-          {routes.map((r) => (
-            <Link
-              key={r.to}
-              to={r.to}
-              className="capitalize hover:text-primary-500/75"
-              activeProps={{ className: 'text-primary-500' }}
-            >
-              {r.label}
-            </Link>
-          ))}
-        </nav>
-      </header>
-      <main className="flex grow justify-center overflow-hidden">
-        <Outlet />
-      </main>
-      <Toaster />
-    </div>
-  );
-}
+const NotFound = () => (
+  <section className="flex flex-col items-start gap-4 p-4 lg:px-6">
+    <PageHeader title="Página no encontrada" />
+    <p>No hay ninguna página en esta dirección.</p>
+    <ButtonLink to="/">Ir a Hoy</ButtonLink>
+  </section>
+);
 
-export const Route = createRootRoute({ component: Root });
+export const Route = createRootRoute({
+  component: Root,
+  notFoundComponent: NotFound,
+});
