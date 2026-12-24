@@ -15,7 +15,14 @@ import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
 import { MonthPicker } from './month-picker.tsx';
 import { PageHeader } from './page-header.tsx';
-import { Fact, Filters, SearchField, SummaryStrip } from './person-list.tsx';
+import {
+  Band,
+  Fact,
+  Filters,
+  SearchField,
+  SortButton,
+  SummaryStrip,
+} from './person-list.tsx';
 import { PeoplePicker, PersonPicker, type Person } from './person-picker.tsx';
 import {
   Bone,
@@ -59,6 +66,7 @@ const person = { name: 'Abril', lastName: 'Acuña' };
 function ListParts() {
   const [text, setText] = useState('');
   const [filter, setFilter] = useState('todos');
+  const [isByDebt, setIsByDebt] = useState(false);
   return (
     <div className="flex flex-col gap-3">
       <SearchField label="Buscar alumnos" value={text} onChange={setText} />
@@ -71,6 +79,18 @@ function ListParts() {
           { value: 'deuda', label: 'Con deuda' },
         ]}
       />
+      <Band
+        sort="Mayor deuda primero"
+        isOn={isByDebt}
+        onSort={() => setIsByDebt(!isByDebt)}
+      >
+        Deben 17 <span className="block text-base font-bold">$ 48.000</span>
+      </Band>
+      <div>
+        <SortButton isOn={isByDebt} onClick={() => setIsByDebt(!isByDebt)}>
+          Debe
+        </SortButton>
+      </div>
     </div>
   );
 }

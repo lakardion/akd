@@ -59,6 +59,25 @@ const filtersOf = (page: Page) =>
   page.getByRole('radiogroup', { name: 'Filtrar alumnos' });
 const filterOf = (page: Page, name: string) =>
   filtersOf(page).getByRole('radio', { name });
+const headOf = (page: Page, name: string) =>
+  listOf(page).getByRole('columnheader', { name, exact: true });
+const orderOf = (page: Page) =>
+  page.getByRole('button', { name: 'Mayor deuda primero' });
+const bandOf = (page: Page) => orderOf(page).locator('..');
+/** The address of the first link of each row. */
+const idsOf = (page: Page) =>
+  rowsOf(page).evaluateAll((rows) =>
+    rows.map((row) => row.querySelector('a')!.getAttribute('href')),
+  );
+/** The rows of the API, the larger debt first and then the more hours. */
+const byDebt = (students: Student[]) =>
+  students
+    .toSorted(
+      (a, b) =>
+        Number(b.debtAmount) - Number(a.debtAmount) ||
+        Number(b.debtHours) - Number(a.debtHours),
+    )
+    .map((s) => `/alumnos/${s.id}`);
 const searchOf = (page: Page) =>
   page.getByRole('searchbox', { name: 'Buscar alumnos' });
 const listCall = /students\.list/;
@@ -591,6 +610,8 @@ test('"Back" from a student keeps the search and the filter', async ({
   await searchOf(page).fill(debtor.lastName);
   await filterOf(page, 'Con deuda').click();
   await expect(page).toHaveURL(/filtro=deuda/);
+  await headOf(page, 'Debe').getByRole('button').click();
+  await expect(headOf(page, 'Debe')).toHaveAttribute('aria-sort', 'descending');
   const count = (await list(page)).filter(
     (s) => Number(s.debtHours) > 0 && matches(fullName(s), debtor.lastName),
   ).length;
@@ -601,6 +622,7 @@ test('"Back" from a student keeps the search and the filter', async ({
   await page.goBack();
   await expect(searchOf(page)).toHaveValue(debtor.lastName);
   await expect(filterOf(page, 'Con deuda')).toBeChecked();
+  await expect(headOf(page, 'Debe')).toHaveAttribute('aria-sort', 'descending');
   await expect(rowsOf(page)).toHaveText(names);
 });
 
@@ -642,16 +664,22 @@ test('typing in the middle of a word keeps the caret', async ({ page }) => {
 test('a bad address shows every student', async ({ page }) => {
   const all = await list(page);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/alumnos?filtro=zzz');
+  await page.goto('/alumnos?filtro=zzz&orden=1');
   await expect(filterOf(page, 'Todos')).toBeChecked();
+  await expect(headOf(page, 'Alumno')).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
   await expect(rowsOf(page)).toHaveCount(all.length);
 });
 
-test('"Limpiar filtros" brings every row back', async ({ page }) => {
+test('"Limpiar filtros" brings every row back and keeps the order', async ({
+  page,
+}) => {
   const all = await list(page);
   const search = 'x'.repeat(60);
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.goto('/alumnos?filtro=inactivos');
+  await page.goto('/alumnos?filtro=inactivos&orden=deuda');
   await searchOf(page).fill(search);
   await expect(page.getByText(`No hay alumnos con “${search}”.`)).toBeVisible();
   await expectNoSidewaysScroll(page);
@@ -663,7 +691,7 @@ test('"Limpiar filtros" brings every row back', async ({ page }) => {
   await expect(rowsOf(page)).toHaveCount(all.length);
   await expect(searchOf(page)).toHaveValue('');
   await expect(listOf(page)).toBeFocused();
-  expect(new URL(page.url()).search).toBe('');
+  expect(new URL(page.url()).search).toBe('?orden=deuda');
 
   await answerWith(page, [all.find((s) => s.isActive)!]);
   await page.goto('/alumnos?filtro=inactivos');
@@ -679,6 +707,7 @@ for (const colorScheme of themes)
     for (const width of [1440, 320])
       for (const query of [
         'filtro=deuda',
+        'filtro=deuda&orden=deuda',
         `buscar=${lastName}`,
         'buscar=zzzz',
       ]) {
@@ -693,3 +722,83 @@ for (const colorScheme of themes)
         await expectNoSidewaysScroll(page);
       }
   });
+
+test('the order by debt, in the head and in the band', async ({ page }) => {
+  const all = await list(page);
+  const surname = all.map((s) => `/alumnos/${s.id}`);
+  const ordered = byDebt(all);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos');
+  await expect(rowsOf(page)).toHaveCount(all.length);
+  await expect(rowsOf(page).first().locator('td[aria-hidden]')).not.toBeEmpty();
+  await expect(headOf(page, 'Alumno')).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
+  await headOf(page, 'Debe').getByRole('button').click();
+  await expect.poll(() => idsOf(page)).toEqual(ordered);
+  await expect(headOf(page, 'Debe')).toHaveAttribute('aria-sort', 'descending');
+  await expect(headOf(page, 'Alumno')).not.toHaveAttribute('aria-sort');
+  await expect(rowsOf(page).locator('td[aria-hidden]:not(:empty)')).toHaveCount(
+    0,
+  );
+  await page.goBack();
+  await expect(headOf(page, 'Alumno')).toHaveAttribute(
+    'aria-sort',
+    'ascending',
+  );
+  await expect.poll(() => idsOf(page)).toEqual(surname);
+
+  await headOf(page, 'Debe').getByRole('button').click();
+  await expect.poll(() => idsOf(page)).toEqual(ordered);
+  await headOf(page, 'Alumno').getByRole('button').click();
+  await expect.poll(() => idsOf(page)).toEqual(surname);
+
+  await page.setViewportSize({ width: 375, height: 700 });
+  await orderOf(page).click();
+  await expect(orderOf(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => idsOf(page)).toEqual(ordered);
+  await orderOf(page).click();
+  await expect(orderOf(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => idsOf(page)).toEqual(surname);
+
+  /** The same amount and other hours: the hours decide. */
+  const [first, second] = all.filter((s) => s.isActive);
+  await answerWith(page, [
+    { ...first!, debtAmount: '1000', debtHours: '1' },
+    { ...second!, debtAmount: '1000', debtHours: '2' },
+  ]);
+  await page.goto('/alumnos?orden=deuda');
+  await expect
+    .poll(() => idsOf(page))
+    .toEqual([`/alumnos/${second!.id}`, `/alumnos/${first!.id}`]);
+});
+
+test('the band counts the whole academy', async ({ page }) => {
+  const all = await list(page);
+  const debtors = all.filter((s) => Number(s.debtHours) > 0);
+  const total = debtors.reduce((sum, s) => sum + Number(s.debtAmount), 0);
+  await page.setViewportSize({ width: 320, height: 700 });
+  for (const query of ['', '?filtro=inactivos']) {
+    await page.goto(`/alumnos${query}`);
+    await expect(rowsOf(page).first()).toBeVisible();
+    const band = bandOf(page);
+    await expect(band).toContainText(
+      debtors.length === 1 ? 'Debe 1' : `Deben ${debtors.length}`,
+    );
+    await expect(band).toContainText(money(total));
+  }
+
+  await answerWith(page, [
+    { ...all.find((s) => s.isActive)!, debtAmount: '0', debtHours: '0' },
+  ]);
+  await page.goto('/alumnos');
+  await expect(bandOf(page)).toContainText('Nadie debe');
+  await expect(bandOf(page)).toContainText(money(0));
+
+  const debtor = debtors[0]!;
+  await answerWith(page, [debtor]);
+  await page.goto('/alumnos');
+  await expect(bandOf(page)).toContainText('Debe 1');
+  await expect(bandOf(page)).toContainText(money(debtor.debtAmount));
+});
