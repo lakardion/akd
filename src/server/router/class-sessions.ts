@@ -10,36 +10,36 @@ import {
   saveClassSession,
   unpaidClassSessions,
 } from '../ledger.ts';
-import { PAGE_SIZE } from './queries.ts';
+import { cursor, readPage } from './queries.ts';
 import { procedure, router } from './trpc.ts';
 
 export const classSessionsRouter = router({
   /** An infinite query adds `direction` to the input, so it is not strict. */
   all: procedure
-    .input(z.object({ cursor: z.int().min(1).default(1) }))
-    .query(async ({ ctx, input: { cursor } }) => {
-      const rows = await ctx.db
-        .selectFrom('class_session')
-        .innerJoin('teacher', 'teacher.id', 'class_session.teacher_id')
-        .select([
-          'class_session.id',
-          'class_session.date',
-          'class_session.hours',
-          'teacher.name as teacherName',
-          'teacher.last_name as teacherLastName',
-          'class_session.teacher_payment_id',
-        ])
-        .orderBy('class_session.date', 'desc')
-        .orderBy('class_session.id', 'desc')
-        .limit(PAGE_SIZE + 1)
-        .offset((cursor - 1) * PAGE_SIZE)
-        .execute();
+    .input(z.object({ cursor }))
+    .query(async ({ ctx, input: { cursor: page } }) => {
+      const { rows, nextCursor } = await readPage(
+        ctx.db
+          .selectFrom('class_session')
+          .innerJoin('teacher', 'teacher.id', 'class_session.teacher_id')
+          .select([
+            'class_session.id',
+            'class_session.date',
+            'class_session.hours',
+            'teacher.name as teacherName',
+            'teacher.last_name as teacherLastName',
+            'class_session.teacher_payment_id',
+          ])
+          .orderBy('class_session.date', 'desc')
+          .orderBy('class_session.id', 'desc'),
+        page,
+      );
       return {
-        classSessions: rows.slice(0, PAGE_SIZE).map((row) => {
+        classSessions: rows.map((row) => {
           const { teacher_payment_id, ...rest } = row;
           return { ...rest, locked: teacher_payment_id !== null };
         }),
-        nextCursor: rows.length > PAGE_SIZE ? cursor + 1 : null,
+        nextCursor,
       };
     }),
   single: procedure.input(classSessionId).query(async ({ ctx, input }) => {

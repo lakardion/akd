@@ -36,8 +36,8 @@ async function overlap(
 
     /**
      * Holds the student row and the teacher row until both writes wait. A
-     * teacher payment waits for the teacher row, and the other writes for the
-     * student row.
+     * teacher payment, a class with no students and a teacher delete wait for
+     * the teacher row, and the other writes for the student row.
      */
     const holder = await db.startTransaction().execute();
     await holder
@@ -183,3 +183,24 @@ test('a delete waits for a payment of the same student', { skip }, async () => {
   );
   assert.deepEqual(account, [2, 0, 0]);
 });
+
+test(
+  'a teacher delete waits for a class of the same teacher',
+  { skip },
+  async () => {
+    const account = await overlap(undefined, null, async ({ api, facts }) => {
+      /** The class starts first and gets the lock. */
+      const writes = [
+        () => api.classSessions.create({ ...facts, hours: '1', students: [] }),
+        async () => {
+          await setTimeout(200);
+          await api.teachers.delete({ id: facts.teacherId });
+          const teacher = await api.teachers.single({ id: facts.teacherId });
+          assert.equal(teacher.isActive, false);
+        },
+      ];
+      return () => writes.shift()!();
+    });
+    assert.deepEqual(account, [0, 0, 0]);
+  },
+);
