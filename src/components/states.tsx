@@ -49,7 +49,7 @@ export const EmptyState = ({
   action?: ReactNode;
 }) => (
   <div className="flex flex-col items-start gap-4 py-8">
-    <p className="text-muted-foreground">{children}</p>
+    <p className="max-w-full wrap-anywhere text-muted-foreground">{children}</p>
     {action}
   </div>
 );
