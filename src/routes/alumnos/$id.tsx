@@ -1,13 +1,19 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
 import { format } from 'date-fns';
+import { Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
 import { AddClass } from '../../components/add-class.tsx';
+import { IconButton } from '../../components/button.tsx';
+import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
+import { Modal } from '../../components/modal.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
+import { methodLabels } from '../../components/payment-form.tsx';
 import { Spinner } from '../../components/spinner.tsx';
+import { AddPayment } from '../../components/student-payments.tsx';
 import type { AppRouter } from '../../server/router/index.ts';
 import { studentStatus } from '../../student-status.ts';
 import { errorText, trpc } from '../../trpc.ts';
@@ -15,9 +21,37 @@ import { errorText, trpc } from '../../trpc.ts';
 type HistoryEntry =
   inferRouterOutputs<AppRouter>['students']['history'][number];
 
-const methodLabels = { CASH: 'Efectivo', TRANSFER: 'Transferencia' };
+type Payment = Extract<HistoryEntry, { type: 'payment' }>;
 
-function HistoryRow({ entry }: { entry: HistoryEntry }) {
+const paymentText = ({ value, date }: Payment) =>
+  `el pago de $ ${value} del ${format(date, 'dd/MM/yyyy')}`;
+
+function UndoPayment({
+  payment,
+  onClose,
+}: {
+  payment: Payment;
+  onClose: () => void;
+}) {
+  const undo = useMutation(trpc.payments.undo.mutationOptions());
+  return (
+    <ConfirmForm
+      body={`Se borra ${paymentText(payment)}. Las horas compradas salen del saldo, y las de una deuda se vuelven a deber.`}
+      onConfirm={() => undo.mutate({ id: payment.id }, { onSuccess: onClose })}
+      onCancel={onClose}
+      error={errorText(undo.error)}
+      isConfirming={undo.isPending}
+    />
+  );
+}
+
+function HistoryRow({
+  entry,
+  onUndo,
+}: {
+  entry: HistoryEntry;
+  onUndo: (payment: Payment) => void;
+}) {
   const isPayment = entry.type === 'payment';
   return (
     <li
@@ -34,9 +68,19 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
           ? methodLabels[entry.paymentMethod]
           : `${entry.teacherLastName} ${entry.teacherName}`}
       </p>
-      <div className="text-right">
-        <p className="text-xl">{entry.hours} h</p>
-        {isPayment && <p>$ {entry.value}</p>}
+      <div className="flex items-center gap-3">
+        <div className="text-right">
+          <p className="text-xl">{entry.hours} h</p>
+          {isPayment && <p>$ {entry.value}</p>}
+        </div>
+        {isPayment && (
+          <IconButton
+            label={`Deshacer ${paymentText(entry)}`}
+            onClick={() => onUndo(entry)}
+          >
+            <Undo2 size={20} />
+          </IconButton>
+        )}
       </div>
     </li>
   );
@@ -44,6 +88,8 @@ function HistoryRow({ entry }: { entry: HistoryEntry }) {
 
 function History({ studentId }: { studentId: string }) {
   const [month, setMonth] = useState(() => format(new Date(), 'yyyy-MM'));
+  const [undoing, setUndoing] = useState<Payment>();
+  const close = () => setUndoing(undefined);
   const { data, error, isPending } = useQuery(
     trpc.students.history.queryOptions({ studentId, month }),
   );
@@ -60,9 +106,14 @@ function History({ studentId }: { studentId: string }) {
       )}
       <ul className="flex w-full flex-col gap-3">
         {data?.map((entry) => (
-          <HistoryRow key={entry.id} entry={entry} />
+          <HistoryRow key={entry.id} entry={entry} onUndo={setUndoing} />
         ))}
       </ul>
+      {undoing && (
+        <Modal title="¿Deshacer pago?" onClose={close}>
+          <UndoPayment payment={undoing} onClose={close} />
+        </Modal>
+      )}
     </section>
   );
 }
@@ -96,6 +147,7 @@ function Student({ id }: { id: string }) {
           </p>
         )}
       </header>
+      <AddPayment student={student} />
       <AddClass student={student} disabled={!student.isActive} />
       <History studentId={id} />
     </>

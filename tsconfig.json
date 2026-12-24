@@ -26,7 +26,6 @@
     "src/components/indeterminate-checkbox.tsx",
     "src/components/layout.tsx",
     "src/components/pagination-controls.tsx",
-    "src/components/students",
     "src/components/table.tsx",
     "src/components/teachers",
     "src/components/warning-message.tsx",
