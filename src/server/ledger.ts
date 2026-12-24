@@ -3,20 +3,9 @@ import { Decimal } from 'decimal.js';
 import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
 import { z } from 'zod';
+import { hours, rate } from '../amounts.ts';
 import type { Database } from './db/schema.ts';
 
-/**
- * A decimal string above 0 with up to 2 places. Postgres rounds a third place
- * without an error and accepts `NaN`, so both stop here.
- */
-const decimal = (integerDigits: number) =>
-  z
-    .string()
-    .regex(new RegExp(`^(?=.*[1-9])\\d{1,${integerDigits}}(\\.\\d{1,2})?$`));
-
-/** The sizes of the `numeric` columns. */
-export const hours = decimal(6);
-export const rate = decimal(10);
 const paymentMethod = z.enum(['CASH', 'TRANSFER']);
 
 export const purchaseInput = z.union([
