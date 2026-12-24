@@ -1,5 +1,12 @@
-import { sql, type RawBuilder, type SelectQueryBuilder } from 'kysely';
+import {
+  expressionBuilder,
+  sql,
+  type RawBuilder,
+  type SelectQueryBuilder,
+} from 'kysely';
+import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { z } from 'zod';
+import type { Database } from '../db/schema.ts';
 import { words } from '../../format.ts';
 
 export const PAGE_SIZE = 15;
@@ -68,3 +75,18 @@ export const nameContains = (query: string) => {
   });
   return sql<boolean>`(${sql.join(conditions, sql` and `)})`;
 };
+
+/**
+ * The students of a class, by surname. The query must have the table
+ * `class_session`.
+ */
+export const classStudents = jsonArrayFrom(
+  expressionBuilder<Database, 'class_session'>()
+    .selectFrom('class_session_student')
+    .innerJoin('student', 'student.id', 'class_session_student.student_id')
+    .select(['student.id', 'student.name', 'student.last_name as lastName'])
+    .whereRef('class_session_student.class_session_id', '=', 'class_session.id')
+    .orderBy(plain(sql`student.last_name`))
+    .orderBy(plain(sql`student.name`))
+    .orderBy('student.id'),
+);

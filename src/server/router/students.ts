@@ -51,6 +51,11 @@ async function updateStudent(
   if (!updated) throw refuse('El alumno no existe.');
 }
 
+/**
+ * What a debt costs, rounded. The query must have the table `student_debt`.
+ */
+const debtAmount = sql<string>`round(student_debt.hours * student_debt.rate, 2)`;
+
 const withAccount = (db: Kysely<Database>) =>
   db
     .selectFrom('student')
@@ -79,7 +84,7 @@ const studentRows = (db: Kysely<Database>) =>
           sql<string>`sum(student_debt.hours) filter (where not ${isGiven})`.as(
             'coming_hours',
           ),
-          sql<string>`sum(round(student_debt.hours * student_debt.rate, 2)) filter (where not ${isGiven})`.as(
+          sql<string>`sum(${debtAmount}) filter (where not ${isGiven})`.as(
             'coming_amount',
           ),
         ])
@@ -150,6 +155,34 @@ export const studentsRouter = router({
     if (!student) throw refuse('El alumno no existe.');
     return student;
   }),
+  /** The classes that the student owes, oldest first. */
+  debts: procedure
+    .input(z.strictObject({ studentId: z.uuid() }))
+    .query(({ ctx, input }) =>
+      ctx.db
+        .selectFrom('student_debt')
+        .innerJoin(
+          'class_session',
+          'class_session.id',
+          'student_debt.class_session_id',
+        )
+        .innerJoin('teacher', 'teacher.id', 'class_session.teacher_id')
+        .select([
+          'class_session.id',
+          'class_session.date',
+          'teacher.name as teacherName',
+          'teacher.last_name as teacherLastName',
+          'student_debt.hours',
+          'student_debt.rate',
+          debtAmount.as('amount'),
+          isGiven.as('isGiven'),
+        ])
+        .where('student_debt.student_id', '=', input.studentId)
+        .where('student_debt.payment_id', 'is', null)
+        .orderBy('class_session.date')
+        .orderBy('class_session.id')
+        .execute(),
+    ),
   history: procedure
     .input(z.strictObject({ studentId: z.uuid(), month }))
     .query(async ({ ctx, input }) => {
@@ -161,6 +194,9 @@ export const studentsRouter = router({
           'hours',
           'value',
           'payment_method as paymentMethod',
+          sql<boolean>`exists (
+            select 1 from student_debt where student_debt.payment_id = payment.id
+          )`.as('isDebtPayment'),
         ])
         .where('student_id', '=', input.studentId)
         .where(inMonth('payment.date', input.month))
@@ -174,12 +210,26 @@ export const studentsRouter = router({
           'class_session_student.class_session_id',
         )
         .innerJoin('teacher', 'teacher.id', 'class_session.teacher_id')
+        .leftJoin('student_debt', (join) =>
+          join
+            .onRef('student_debt.class_session_id', '=', 'class_session.id')
+            .onRef(
+              'student_debt.student_id',
+              '=',
+              'class_session_student.student_id',
+            )
+            .on('student_debt.payment_id', 'is', null),
+        )
         .select([
           'class_session.id',
           'class_session.date',
           'class_session.hours',
+          'class_session.teacher_id as teacherId',
           'teacher.name as teacherName',
           'teacher.last_name as teacherLastName',
+          isGiven.as('isGiven'),
+          sql<string>`coalesce(student_debt.hours, 0.00)`.as('debtHours'),
+          sql<string>`coalesce(${debtAmount}, 0.00)`.as('debtAmount'),
         ])
         .where('class_session_student.student_id', '=', input.studentId)
         .where(inMonth('class_session.date', input.month))

@@ -193,12 +193,16 @@ test('14: history has the month of the teacher only, newest first', async () => 
     date: at('2027-01-01T02:59:59.999Z'),
     value: '10.00',
     paymentMethod: 'CASH',
+    classCount: 0,
   });
   assert.deepEqual(history[2], {
     type: 'class',
     id: session,
     date: at('2026-12-10T12:00:00Z'),
     hours: '2.00',
+    total: '2000.00',
+    isGiven: true,
+    isPaid: false,
     students: [
       { id: eva, name: 'Eva', lastName: 'Alba' },
       { id: ana, name: 'Ana', lastName: 'Zeta' },

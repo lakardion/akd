@@ -1,7 +1,7 @@
 import { TRPCError } from '@trpc/server';
 import { Decimal } from 'decimal.js';
 import { sql } from 'kysely';
-import type { Kysely, Transaction } from 'kysely';
+import type { Kysely, RawBuilder, Transaction } from 'kysely';
 import { z } from 'zod';
 import { hours, rate } from '../amounts.ts';
 import { fullName } from '../format.ts';
@@ -480,6 +480,13 @@ export async function deleteClassSession(
 }
 
 /**
+ * What the teacher earns for a class with this number of students. The query
+ * must have the table `class_session`.
+ */
+export const classTotal = (studentCount: RawBuilder<unknown>) =>
+  sql<string>`round(class_session.hours * ${studentCount} * class_session.teacher_rate, 2)`;
+
+/**
  * The unpaid classes of all teachers. The join leaves out a class with no
  * students. Each total is rounded before any sum.
  */
@@ -497,9 +504,7 @@ export function allUnpaidClassSessions(db: Db) {
       'class_session.hours',
       'class_session.teacher_rate as teacherRate',
       sql<number>`count(*)::int`.as('studentCount'),
-      sql<string>`round(class_session.hours * count(*) * class_session.teacher_rate, 2)`.as(
-        'total',
-      ),
+      classTotal(sql`count(*)`).as('total'),
     ])
     .where('class_session.teacher_payment_id', 'is', null)
     .groupBy('class_session.id');

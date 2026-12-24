@@ -61,7 +61,7 @@ const payments = (teacherId: string) =>
     .execute();
 
 test('11a: an unpaid class shows its hours, students and total', async () => {
-  const { api, teacherId, teach, facts } = await base();
+  const { api, teacherId, teach, facts, students } = await base();
   const id = await teach('2', 4);
   assert.deepEqual(await api.classSessions.unpaid({ teacherId }), [
     {
@@ -71,6 +71,12 @@ test('11a: an unpaid class shows its hours, students and total', async () => {
       teacherRate: '500.00',
       studentCount: 4,
       total: '4000.00',
+      isGiven: true,
+      students: students.map((id, i) => ({
+        id,
+        name: 'ABCD'[i],
+        lastName: 'Lopez',
+      })),
     },
   ]);
 });

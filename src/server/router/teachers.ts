@@ -1,11 +1,11 @@
 import { Decimal } from 'decimal.js';
 import { sql, type Kysely, type RawBuilder, type Updateable } from 'kysely';
-import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { z } from 'zod';
 import type { Database, TeacherTable } from '../db/schema.ts';
-import { allUnpaidClassSessions, refuse } from '../ledger.ts';
+import { allUnpaidClassSessions, classTotal, refuse } from '../ledger.ts';
 import {
   PAGE_SIZE,
+  classStudents,
   cursor,
   inMonth,
   isBeforeThisMonth,
@@ -148,34 +148,41 @@ export const teachersRouter = router({
     .query(async ({ ctx, input }) => {
       const payments = await ctx.db
         .selectFrom('teacher_payment')
-        .select(['id', 'date', 'value', 'payment_method as paymentMethod'])
+        .select([
+          'id',
+          'date',
+          'value',
+          'payment_method as paymentMethod',
+          sql<number>`(
+            select count(*)::int from class_session
+            where class_session.teacher_payment_id = teacher_payment.id
+          )`.as('classCount'),
+        ])
         .where('teacher_id', '=', input.teacherId)
         .where(inMonth('teacher_payment.date', input.month))
         .orderBy('id')
         .execute();
       const classes = await ctx.db
         .selectFrom('class_session')
-        .select((eb) => [
+        .leftJoin(
+          'class_session_student',
+          'class_session_student.class_session_id',
+          'class_session.id',
+        )
+        .select([
           'class_session.id',
           'class_session.date',
           'class_session.hours',
-          jsonArrayFrom(
-            eb
-              .selectFrom('class_session_student')
-              .innerJoin('student', 'student.id', 'student_id')
-              .select([
-                'student.id',
-                'student.name',
-                'student.last_name as lastName',
-              ])
-              .whereRef('class_session_id', '=', 'class_session.id')
-              .orderBy('student.last_name')
-              .orderBy('student.name')
-              .orderBy('student.id'),
-          ).as('students'),
+          classTotal(sql`count(class_session_student.student_id)`).as('total'),
+          isGiven.as('isGiven'),
+          sql<boolean>`class_session.teacher_payment_id is not null`.as(
+            'isPaid',
+          ),
+          classStudents.as('students'),
         ])
         .where('teacher_id', '=', input.teacherId)
         .where(inMonth('class_session.date', input.month))
+        .groupBy('class_session.id')
         .orderBy('class_session.id')
         .execute();
       return [
