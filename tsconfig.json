@@ -17,6 +17,7 @@
     "src",
     "test",
     "scripts",
+    "playwright.config.ts",
     "vite.config.ts",
     "cloudflare.config.ts"
   ]
