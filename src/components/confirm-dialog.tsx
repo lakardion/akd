@@ -14,6 +14,7 @@ import {
 export const ConfirmDialog = ({
   open,
   onClose,
+  onClosed,
   title,
   children,
   confirm,
@@ -24,6 +25,8 @@ export const ConfirmDialog = ({
 }: {
   open: boolean;
   onClose: () => void;
+  /** Runs after the dialog faded out, so a caller can unmount it. */
+  onClosed?: () => void;
   /** Names the subject, struck out with `<s>` when it goes away. */
   title: ReactNode;
   /** Says the result. */
@@ -39,6 +42,7 @@ export const ConfirmDialog = ({
     open={open}
     dismissible={!isPending}
     onOpenChange={(next) => !next && onClose()}
+    onOpenChangeComplete={(next) => !next && onClosed?.()}
   >
     <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
       <AlertDialogTitle className="min-w-0 break-words">

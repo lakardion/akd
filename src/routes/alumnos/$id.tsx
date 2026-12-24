@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
 import { format } from 'date-fns';
@@ -7,16 +7,20 @@ import { useState } from 'react';
 import { z } from 'zod';
 import { AddClass } from '../../components/add-class.tsx';
 import { IconButton } from '../../components/button.tsx';
-import { DebtSheet, owes } from '../../components/charge-sheet.tsx';
-import { ConfirmForm } from '../../components/confirm-form.tsx';
+import { ChargeSheet, owes } from '../../components/charge-sheet.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
-import { Modal } from '../../components/modal.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
 import { PageHeader } from '../../components/page-header.tsx';
 import { Spinner } from '../../components/spinner.tsx';
 import { Button } from '../../components/ui/button.tsx';
-import { AddPayment } from '../../components/student-payments.tsx';
-import { fullName, methodLabels } from '../../format.ts';
+import { UndoPayment } from '../../components/undo-payment.tsx';
+import {
+  day,
+  fullName,
+  methodLabels,
+  moneyText,
+  thisMonth,
+} from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
 import { studentStatus } from '../../student-status.ts';
 import { errorText, trpc } from '../../trpc.ts';
@@ -25,28 +29,6 @@ type HistoryEntry =
   inferRouterOutputs<AppRouter>['students']['history'][number];
 
 type Payment = Extract<HistoryEntry, { type: 'payment' }>;
-
-const paymentText = ({ value, date }: Payment) =>
-  `el pago de $ ${value} del ${format(date, 'dd/MM/yyyy')}`;
-
-function UndoPayment({
-  payment,
-  onClose,
-}: {
-  payment: Payment;
-  onClose: () => void;
-}) {
-  const undo = useMutation(trpc.payments.undo.mutationOptions());
-  return (
-    <ConfirmForm
-      body={`Se borra ${paymentText(payment)}. Las horas compradas salen del saldo, y las de una deuda se vuelven a deber.`}
-      onConfirm={() => undo.mutate({ id: payment.id }, { onSuccess: onClose })}
-      onCancel={onClose}
-      error={errorText(undo.error)}
-      isConfirming={undo.isPending}
-    />
-  );
-}
 
 function HistoryRow({
   entry,
@@ -78,7 +60,7 @@ function HistoryRow({
         </div>
         {isPayment && (
           <IconButton
-            label={`Deshacer ${paymentText(entry)}`}
+            label={`Deshacer el cobro de ${moneyText(entry.value)} del ${day(entry.date)}`}
             onClick={() => onUndo(entry)}
           >
             <Undo2 size={20} />
@@ -89,12 +71,15 @@ function HistoryRow({
   );
 }
 
-function History({ studentId }: { studentId: string }) {
-  const [month, setMonth] = useState(() => format(new Date(), 'yyyy-MM'));
+function History({
+  student,
+}: {
+  student: { id: string; name: string; lastName: string };
+}) {
+  const [month, setMonth] = useState(thisMonth);
   const [undoing, setUndoing] = useState<Payment>();
-  const close = () => setUndoing(undefined);
   const { data, error, isPending } = useQuery(
-    trpc.students.history.queryOptions({ studentId, month }),
+    trpc.students.history.queryOptions({ studentId: student.id, month }),
   );
   return (
     <section
@@ -113,9 +98,12 @@ function History({ studentId }: { studentId: string }) {
         ))}
       </ul>
       {undoing && (
-        <Modal title="¿Deshacer pago?" onClose={close}>
-          <UndoPayment payment={undoing} onClose={close} />
-        </Modal>
+        <UndoPayment
+          key={undoing.id}
+          payment={undoing}
+          student={student}
+          onClose={() => setUndoing(undefined)}
+        />
       )}
     </section>
   );
@@ -154,16 +142,14 @@ function Student({ id }: { id: string }) {
           </p>
         )}
       </div>
-      {owes(student) && (
-        <Button onClick={() => setIsCharging(true)}>Cobrar deuda</Button>
-      )}
-      {/** Outside of the debt check: the save clears the debt while the sheet fades out. */}
+      <Button onClick={() => setIsCharging(true)}>
+        {owes(student) ? 'Cobrar deuda' : 'Registrar cobro'}
+      </Button>
       {isCharging && (
-        <DebtSheet student={student} onClose={() => setIsCharging(false)} />
+        <ChargeSheet student={student} onClose={() => setIsCharging(false)} />
       )}
-      <AddPayment student={student} />
       <AddClass student={student} disabled={!student.isActive} />
-      <History studentId={id} />
+      <History student={student} />
     </>
   );
 }
