@@ -11,6 +11,24 @@ import { ledger } from './ledger-fixtures.ts';
 const connectionString = process.env.TEST_DATABASE_URL;
 const skip = !connectionString && 'TEST_DATABASE_URL is not set';
 
+const connect = () =>
+  new Kysely<Database>({
+    dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }),
+  });
+
+/** Waits until this many sessions wait for a lock. */
+async function waitForLocks(db: Kysely<Database>, count: number) {
+  for (let waiting = 0, tries = 0; waiting < count; tries++) {
+    assert.ok(tries < 200, 'the writes do not wait for the lock');
+    await setTimeout(20);
+    const { rows } = await sql`
+      select 1 from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock'
+    `.execute(db);
+    waiting = rows.length;
+  }
+}
+
 /**
  * Calls the write two times while a student row and the teacher row are held,
  * so the two always overlap. With a refusal, exactly one write must be refused
@@ -25,9 +43,7 @@ async function overlap(
     studentId: string,
   ) => Promise<() => Promise<unknown>>,
 ) {
-  const db = new Kysely<Database>({
-    dialect: new PostgresDialect({ pool: new Pool({ connectionString }) }),
-  });
+  const db = connect();
   try {
     await migrate(db);
     const actions = await ledger(db);
@@ -54,15 +70,7 @@ async function overlap(
       .execute();
     const results = Promise.allSettled([write(), write()]);
     try {
-      for (let waiting = 0, tries = 0; waiting < 2; tries++) {
-        assert.ok(tries < 200, 'the two writes do not wait for the lock');
-        await setTimeout(20);
-        const { rows } = await sql`
-          select 1 from pg_stat_activity
-          where datname = current_database() and wait_event_type = 'Lock'
-        `.execute(db);
-        waiting = rows.length;
-      }
+      await waitForLocks(db, 2);
     } finally {
       await holder.rollback().execute();
     }
@@ -202,5 +210,46 @@ test(
       return () => writes.shift()!();
     });
     assert.deepEqual(account, [0, 0, 0]);
+  },
+);
+
+test(
+  'a rate delete waits for a class that uses the rate',
+  { skip },
+  async () => {
+    const db = connect();
+    try {
+      await migrate(db);
+      const { api, facts } = await ledger(db);
+      const holder = await db.startTransaction().execute();
+      await holder
+        .insertInto('class_session')
+        .values({
+          date: facts.date,
+          hours: '1',
+          teacher_id: facts.teacherId,
+          teacher_rate_id: facts.teacherRateId,
+          teacher_rate: '500',
+        })
+        .execute();
+      const result = Promise.allSettled([
+        api.rates.deleteHourRate({ id: facts.teacherRateId }),
+      ]);
+      try {
+        await waitForLocks(db, 1);
+      } finally {
+        await holder.commit().execute();
+      }
+      const [settled] = await result;
+      assert.equal(
+        settled.status,
+        'fulfilled',
+        String((settled as PromiseRejectedResult).reason),
+      );
+      const rate = await api.rates.hourRate({ id: facts.teacherRateId });
+      assert.equal(rate.isActive, false);
+    } finally {
+      await db.destroy();
+    }
   },
 );

@@ -15,8 +15,8 @@ const decimal = (integerDigits: number) =>
     .regex(new RegExp(`^(?=.*[1-9])\\d{1,${integerDigits}}(\\.\\d{1,2})?$`));
 
 /** The sizes of the `numeric` columns. */
-const hours = decimal(6);
-const rate = decimal(10);
+export const hours = decimal(6);
+export const rate = decimal(10);
 const paymentMethod = z.enum(['CASH', 'TRANSFER']);
 
 export const purchaseInput = z.union([
