@@ -22,9 +22,7 @@
   ],
   "exclude": [
     "src/pages",
-    "src/components/dashboard",
     "src/components/layout.tsx",
-    "src/components/table.tsx",
     "src/components/warning-message.tsx",
     "src/hooks",
     "src/common",
