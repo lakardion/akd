@@ -10,6 +10,7 @@
     "typecheck": "tsc",
     "lint": "eslint .",
     "test": "node --test \"test/*.test.ts\"",
+    "migrate": "node scripts/migrate.ts",
     "deploy": "cf deploy"
   },
   "dependencies": {
@@ -19,16 +20,20 @@
     "@trpc/server": "^11.37.2",
     "@trpc/tanstack-react-query": "^11.37.2",
     "jose": "^6.3.1",
+    "kysely": "^0.29.10",
+    "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "superjson": "^2.2.7"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.2.2",
+    "@electric-sql/pglite": "^0.6.4",
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/router-plugin": "^1.170.1",
     "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",

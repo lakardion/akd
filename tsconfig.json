@@ -13,14 +13,20 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "vite.config.ts", "cloudflare.config.ts"],
+  "include": [
+    "src",
+    "test",
+    "scripts",
+    "vite.config.ts",
+    "cloudflare.config.ts"
+  ],
   "exclude": [
     "src/pages",
     "src/components",
     "src/hooks",
     "src/common",
     "src/utils",
-    "src/server/db",
+    "src/server/db/client.ts",
     "src/server/env.mjs",
     "src/server/env-schema.mjs",
     "src/server/router/admin.ts",
