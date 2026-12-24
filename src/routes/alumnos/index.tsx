@@ -7,18 +7,17 @@ import {
 } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
-import { Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import { IconButton, PillButton } from '../../components/button.tsx';
+import { PillButton } from '../../components/button.tsx';
 import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { Input } from '../../components/form/input.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { Modal } from '../../components/modal.tsx';
+import { PersonRow } from '../../components/person-row.tsx';
 import { SearchInput } from '../../components/search-input.tsx';
 import { Spinner } from '../../components/spinner.tsx';
-import { Switch } from '../../components/switch.tsx';
 import type { AppRouter } from '../../server/router/index.ts';
 import { studentStatus } from '../../student-status.ts';
 import { errorText, trpc } from '../../trpc.ts';
@@ -136,39 +135,21 @@ function StudentRow({
   const name = `${student.lastName} ${student.name}`;
   const status = studentStatus(student);
   return (
-    <li className="rounded-md bg-gray-300 px-2 py-3 sm:px-20">
-      <div className="flex items-center justify-between gap-2">
-        <div
-          className={`flex items-center gap-2 ${isActive ? '' : 'opacity-50'}`}
-        >
-          <span
-            role="img"
-            aria-label={status.label}
-            title={status.label}
-            className={`size-3 shrink-0 cursor-help rounded-full ${status.color}`}
-          />
-          {name}
-        </div>
-        <div className="flex items-center gap-1">
-          <IconButton label={`Editar a ${name}`} onClick={() => onOpen('edit')}>
-            <Pencil size={20} />
-          </IconButton>
-          <IconButton
-            label={`Eliminar a ${name}`}
-            onClick={() => onOpen('delete')}
-          >
-            <Trash2 size={20} />
-          </IconButton>
-          <Switch
-            label={`${name} está activo`}
-            checked={active.isPending ? active.variables.isActive : isActive}
-            disabled={active.isPending}
-            onChange={(checked) => active.mutate({ id, isActive: checked })}
-          />
-        </div>
-      </div>
-      <ValidationError message={errorText(active.error)} />
-    </li>
+    <PersonRow
+      id={id}
+      name={name}
+      isActive={isActive}
+      active={active}
+      onOpen={onOpen}
+    >
+      <span
+        role="img"
+        aria-label={status.label}
+        title={status.label}
+        className={`size-3 shrink-0 cursor-help rounded-full ${status.color}`}
+      />
+      {name}
+    </PersonRow>
   );
 }
 
