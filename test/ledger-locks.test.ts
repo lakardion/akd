@@ -13,12 +13,12 @@ const skip = !connectionString && 'TEST_DATABASE_URL is not set';
 
 /**
  * Runs the same write twice while a student row is held, so the two always
- * overlap. Exactly one must be refused with the message. Returns the account
- * of the student after them.
+ * overlap. With a refusal, exactly one write must be refused with it. With
+ * `null`, both must pass. Returns the account of the student after them.
  */
 async function overlap(
   hours: string,
-  message: RegExp,
+  refusal: RegExp | null,
   prepare: (
     ledgerActions: Awaited<ReturnType<typeof ledger>>,
     studentId: string,
@@ -57,8 +57,10 @@ async function overlap(
     }
 
     const refused = (await results).filter((r) => r.status === 'rejected');
-    assert.equal(refused.length, 1);
-    assert.match(String(refused[0]!.reason), message);
+    if (refusal) {
+      assert.equal(refused.length, 1);
+      assert.match(String(refused[0]!.reason), refusal);
+    } else assert.deepEqual(refused, []);
     return await actions.account(ana);
   } finally {
     await db.destroy();
@@ -91,3 +93,15 @@ test('two deletes of one class at once delete it once', { skip }, async () => {
   );
   assert.deepEqual(account, [3, 0, 0]);
 });
+
+test(
+  'two edits of one class at once charge the hour once',
+  { skip },
+  async () => {
+    const account = await overlap('2', null, async ({ attend, edit }, ana) => {
+      const { id } = await attend(ana, '2');
+      return () => edit(id, '3', [{ studentId: ana, rate: '1000' }]);
+    });
+    assert.deepEqual(account, [0, 1, 1000]);
+  },
+);
