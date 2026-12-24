@@ -1,6 +1,13 @@
 import { Pencil, Trash2, UserX } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { instant, isoDay, thisMonth, type Method } from '../format.ts';
+import {
+  instant,
+  matches,
+  fullName,
+  isoDay,
+  thisMonth,
+  type Method,
+} from '../format.ts';
 import { getTheme, setTheme, type Theme } from '../theme.ts';
 import { ActionsMenu } from './actions-menu.tsx';
 import { ButtonLink } from './button-link.tsx';
@@ -8,6 +15,7 @@ import { ConfirmDialog } from './confirm-dialog.tsx';
 import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
 import { MonthPicker } from './month-picker.tsx';
+import { PeoplePicker, PersonPicker, type Person } from './person-picker.tsx';
 import {
   Bone,
   EmptyState,
@@ -122,12 +130,31 @@ function SheetDemo() {
   );
 }
 
+const people: Person[] = [
+  ['Abril', 'Acuña'],
+  ['Bruno', 'Benítez'],
+  ['Carla', 'Bianchi'],
+  ['Maximiliano Ezequiel', 'Fernández de la Fuente Etcheverry'],
+  ['Zoe', 'Zárate'],
+].map(([name = '', lastName = '']) => ({ id: lastName, name, lastName }));
+
+/** Stands in for the server. A short text takes longer, and «error» fails. */
+const search = async (query: string) => {
+  await new Promise((resolve) =>
+    setTimeout(resolve, query.length < 4 ? 1500 : 500),
+  );
+  if (query === 'error') throw new Error();
+  return people.filter((person) => matches(fullName(person), query));
+};
+
 function FieldsDemo() {
   const empty = {
     day: isoDay(),
     time: '08:00',
     hours: '',
+    teacher: null as Person | null,
     price: '',
+    students: [] as Person[],
     method: 'CASH' as Method,
   };
   const [open, setOpen] = useState(false);
@@ -138,7 +165,7 @@ function FieldsDemo() {
     setValues((old) => ({ ...old, ...change }));
     setIsDirty(true);
   };
-  const { day, time, hours, price, method } = values;
+  const { day, time, hours, teacher, price, students, method } = values;
   const need = (value: unknown, text: string) =>
     isSent && !value ? text : undefined;
   const close = () => {
@@ -159,9 +186,13 @@ function FieldsDemo() {
         submit="Guardar campos"
         onSubmit={() => {
           setIsSent(true);
-          if (!day || !time || !hours || !price) return;
+          if (!day || !time || !hours || !teacher || !price) return;
           close();
-          toast.success([day, time, hours, price, method].join(', '));
+          toast.success(
+            [day, time, hours, fullName(teacher), price, method]
+              .concat(students.map(fullName))
+              .join(', '),
+          );
         }}
       >
         <DayField
@@ -184,6 +215,14 @@ function FieldsDemo() {
           onChange={(event) => set({ hours: event.target.value })}
           error={need(hours, 'Escribí la duración.')}
         />
+        <PersonPicker
+          label="Profesor"
+          placeholder="Buscar profesor"
+          search={search}
+          value={teacher}
+          onChange={(teacher) => set({ teacher })}
+          error={need(teacher, 'Elegí un profesor.')}
+        />
         <ListField
           label="Precio por hora"
           value={price}
@@ -194,6 +233,13 @@ function FieldsDemo() {
           <option>Individual</option>
           <option>Grupal</option>
         </ListField>
+        <PeoplePicker
+          label="Alumnos (opcional)"
+          placeholder="Buscar alumnos"
+          search={search}
+          value={students}
+          onChange={(students) => set({ students })}
+        />
         <MethodField value={method} onChange={(method) => set({ method })} />
       </FormSheet>
     </>

@@ -58,8 +58,9 @@ function ComboboxClear({
 }: React.ComponentProps<typeof ComboboxPrimitive.ComboboxClear>) {
   return (
     <ComboboxPrimitive.ComboboxClear
-      render={<InputGroupButton variant="ghost" size="icon-xs" />}
+      render={<InputGroupButton variant="ghost" size="icon-sm" />}
       className={cn(className)}
+      aria-label="Borrar"
       {...props}
     >
       <XIcon className="pointer-events-none" />
@@ -95,7 +96,7 @@ function ComboboxInput({
         {showTrigger && (
           <ComboboxPrimitive.ComboboxTrigger
             aria-label="Mostrar opciones"
-            render={<InputGroupButton size="icon-xs" variant="ghost" />}
+            render={<InputGroupButton size="icon-sm" variant="ghost" />}
             className="group-has-data-[slot=combobox-clear]/input-group:hidden data-pressed:bg-transparent [&_svg:not([class*='size-'])]:size-4"
             disabled={disabled}
           >
@@ -138,7 +139,7 @@ function ComboboxContent({
       }
       data-chips={!!anchor}
       className={cn(
-        'group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden rounded-lg border border-input bg-popover text-popover-foreground shadow-float duration-100 data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-11 *:data-[slot=input-group]:border-input/30 *:data-[slot=input-group]:bg-input/30 *:data-[slot=input-group]:shadow-none lg:h-10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+        'group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden rounded-lg border border-input bg-popover text-popover-foreground shadow-float duration-100 [--list-height:var(--available-height)] data-[chips=true]:min-w-(--anchor-width) max-lg:min-h-24 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards',
         className,
       )}
       {...props}
@@ -160,7 +161,7 @@ function ComboboxList({
   return (
     <ComboboxPrimitive.ComboboxList
       className={cn(
-        'no-scrollbar max-h-[min(calc(--spacing(72)---spacing(9)),calc(var(--available-height)---spacing(9)))] scroll-py-1 overflow-y-auto overscroll-contain p-1 [--available-height:inherit] data-empty:p-0',
+        'no-scrollbar max-h-[min(--spacing(72),var(--list-height))] scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:p-0',
         className,
       )}
       {...props}
@@ -185,7 +186,7 @@ function ComboboxItem({
   return (
     <ComboboxPrimitive.ComboboxItem
       className={cn(
-        "relative flex w-full cursor-default items-center gap-2 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex w-full cursor-default items-center gap-2 rounded-md py-1.5 pr-8 pl-1.5 outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground max-lg:min-h-11 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -226,7 +227,7 @@ function ComboboxEmpty({
   return (
     <ComboboxPrimitive.ComboboxEmpty
       className={cn(
-        'hidden w-full justify-center py-2 text-center text-sm text-muted-foreground group-data-empty/combobox-content:flex',
+        'hidden w-full justify-center px-2.5 py-3 text-center text-sm text-muted-foreground data-empty:flex',
         className,
       )}
       {...props}
@@ -253,7 +254,7 @@ function ComboboxChips({
   return (
     <ComboboxPrimitive.ComboboxChips
       className={cn(
-        'flex min-h-11 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-2.5 py-1 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 lg:min-h-10 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40',
+        'flex min-h-11 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-1 py-1 text-base transition-colors has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-[>input:focus-visible]:outline-2 has-[>input:focus-visible]:outline-offset-2 has-[>input:focus-visible]:outline-ring lg:min-h-10 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40',
         className,
       )}
       {...props}
@@ -264,7 +265,7 @@ function ComboboxChips({
 function ComboboxChip({
   className,
   children,
-  showRemove = true,
+  removeLabel,
   ...props
 }: Omit<
   React.ComponentProps<typeof ComboboxPrimitive.ComboboxChip>,
@@ -272,26 +273,24 @@ function ComboboxChip({
 > & {
   children?: React.ReactNode;
 } & {
-  showRemove?: boolean;
+  removeLabel: string;
 }) {
   return (
     <ComboboxPrimitive.ComboboxChip
       className={cn(
-        'flex h-[calc(--spacing(5.25))] w-fit items-center justify-center gap-1 rounded-sm bg-muted px-1.5 text-xs font-medium whitespace-nowrap text-foreground has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-[slot=button]:pr-0 has-data-[slot=combobox-chip-remove]:pr-0',
+        'flex min-h-7 w-fit max-w-full items-center justify-center gap-1 rounded-sm bg-muted px-1.5 text-sm font-medium text-foreground has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-50 has-data-[slot=button]:pr-0 has-data-[slot=combobox-chip-remove]:pr-0',
         className,
       )}
       {...props}
     >
       {children}
-      {showRemove && (
-        <ComboboxPrimitive.ComboboxChipRemove
-          render={<Button variant="ghost" size="icon-sm" />}
-          className="-ml-1 opacity-50 hover:opacity-100"
-          aria-label="Quitar"
-        >
-          <XIcon className="pointer-events-none" />
-        </ComboboxPrimitive.ComboboxChipRemove>
-      )}
+      <ComboboxPrimitive.ComboboxChipRemove
+        render={<Button variant="ghost" size="icon-sm" />}
+        className="lg:size-7"
+        aria-label={removeLabel}
+      >
+        <XIcon className="pointer-events-none" />
+      </ComboboxPrimitive.ComboboxChipRemove>
     </ComboboxPrimitive.ComboboxChip>
   );
 }
@@ -302,7 +301,7 @@ function ComboboxChipsInput({
 }: React.ComponentProps<typeof ComboboxPrimitive.ComboboxInput>) {
   return (
     <ComboboxPrimitive.ComboboxInput
-      className={cn('min-w-16 flex-1 outline-none', className)}
+      className={cn('min-h-8 min-w-16 flex-1 px-1.5 outline-none', className)}
       {...props}
     />
   );
