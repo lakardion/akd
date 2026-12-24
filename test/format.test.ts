@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+/** The module is loaded in Tokyo, so a formatter with no zone shows up. */
+process.env.TZ = 'Asia/Tokyo';
+const format = await import('../src/format.ts');
+
+const zones = [
+  ['Asia/Tokyo', -540],
+  ['America/Argentina/Buenos_Aires', 180],
+] as const;
+const nbsp = '\u00a0';
+
+/** Runs the check in each zone, with the clock at `now`. */
+function inZones(
+  name: string,
+  check: () => void,
+  now = '2026-12-24T12:00:00Z',
+) {
+  for (const [zone, offset] of zones)
+    test(`${name} (${zone})`, (t) => {
+      process.env.TZ = zone;
+      assert.equal(new Date().getTimezoneOffset(), offset);
+      t.mock.timers.enable({ apis: ['Date'], now: new Date(now) });
+      check();
+    });
+}
+
+inZones('money and hours use Argentine numbers', () => {
+  assert.equal(format.money(0), `$${nbsp}0,00`);
+  assert.equal(format.money('1000'), `$${nbsp}1.000,00`);
+  assert.equal(format.money(108600.5), `$${nbsp}108.600,50`);
+  assert.equal(format.moneyText(1000), `$${nbsp}1.000`);
+  assert.equal(
+    format.moneyText(100.1 + 200.2 + 300.3 + 400.4),
+    `$${nbsp}1.001`,
+  );
+  assert.equal(format.moneyText('108600.5'), `$${nbsp}108.600,50`);
+  assert.equal(format.hours(38), `38,00${nbsp}h`);
+  assert.equal(format.hours('1.25'), `1,25${nbsp}h`);
+  assert.equal(format.hoursText(38), `38${nbsp}h`);
+  assert.equal(format.hoursText('1.5'), `1,5${nbsp}h`);
+});
+
+inZones('a day is read in Argentine time', () => {
+  const date = new Date('2026-12-24T02:30:00Z');
+  assert.equal(format.isoDay(date), '2026-12-23');
+  assert.equal(format.day(date), `mié${nbsp}23/12`);
+  assert.equal(format.isoDay(), '2026-12-24');
+});
+
+inZones(
+  'the year shows only when it is not this year in Argentina',
+  () => {
+    assert.equal(format.thisMonth(), '2026-12');
+    assert.equal(
+      format.day(new Date('2026-06-04T15:00:00Z')),
+      `jue${nbsp}04/06`,
+    );
+    assert.equal(
+      format.day(new Date('2027-06-03T15:00:00Z')),
+      `jue${nbsp}03/06/2027`,
+    );
+  },
+  '2027-01-01T02:59:00Z',
+);
+
+inZones('an instant is in Argentine time', () => {
+  assert.equal(
+    format.instant('2026-12-24', '08:00').toISOString(),
+    '2026-12-24T11:00:00.000Z',
+  );
+  assert.equal(
+    format.instant('2026-12-24').toISOString(),
+    '2026-12-24T03:00:00.000Z',
+  );
+});
+
+inZones('times rounds the end to the minute', () => {
+  const at = (time: string) => format.instant('2026-12-24', time);
+  assert.equal(format.times(at('08:00'), '1.5'), `08:00${nbsp}a${nbsp}09:30`);
+  assert.equal(format.times(at('23:00'), 2), `23:00${nbsp}a${nbsp}01:00`);
+  assert.equal(format.times(at('08:00'), 1.16), `08:00${nbsp}a${nbsp}09:10`);
+});
+
+inZones('a month name and a month move follow the year', () => {
+  assert.equal(format.monthName('2026-12'), 'diciembre');
+  assert.equal(format.monthName('2025-03'), 'marzo 2025');
+  assert.equal(format.addMonths('2026-12', 1), '2027-01');
+  assert.equal(format.addMonths('2027-01', -1), '2026-12');
+  assert.equal(format.addMonths('2026-05', 0), '2026-05');
+  assert.equal(format.addMonths('2026-05', 24), '2028-05');
+});
+
+inZones('a name has the last name first and matches with no accents', () => {
+  assert.equal(
+    format.fullName({ name: 'Abril', lastName: 'Acuña' }),
+    'Acuña Abril',
+  );
+  for (const query of ['acuna', 'abril acuna', 'ACUÑA', ' ', ''])
+    assert.ok(format.matches('Acuña Abril', query), query);
+  assert.ok(format.matches('Acun\u0303a Abril', 'acuna'));
+  assert.ok(format.matches('', ''));
+  assert.ok(!format.matches('Acuña Abril', 'acuna juan'));
+});

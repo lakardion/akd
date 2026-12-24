@@ -119,6 +119,18 @@ test('search ignores case and looks in both names', async () => {
   }
 });
 
+test('search ignores accents and the order of the words', async () => {
+  const id = await addTeacher('Abril', 'Núñez');
+  for (const query of ['nunez', 'abril nunez']) {
+    const picked = await api.teachers.search({ query });
+    assert.deepEqual(
+      picked.map((t) => t.id),
+      [id],
+      query,
+    );
+  }
+});
+
 test('an inactive teacher is listed but not offered or counted', async () => {
   const id = await addTeacher('Off', 'Inact');
   const before = await api.teachers.count();

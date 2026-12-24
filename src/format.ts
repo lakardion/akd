@@ -1,0 +1,111 @@
+/** Formats money, hours, dates and names. */
+
+const zone = 'America/Argentina/Buenos_Aires';
+const nbsp = '\u00a0';
+
+const decimals = (min: number) =>
+  /* @__PURE__ */ new Intl.NumberFormat('es-AR', {
+    minimumFractionDigits: min,
+    maximumFractionDigits: 2,
+  });
+const full = /* @__PURE__ */ decimals(2);
+const short = /* @__PURE__ */ decimals(0);
+/** Drops the cents after the rounding, so 1000.9999999999999 is `1.001`. */
+const sentence = /* @__PURE__ */ new Intl.NumberFormat('es-AR', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  trailingZeroDisplay: 'stripIfInteger',
+});
+const clock = /* @__PURE__ */ new Intl.DateTimeFormat('es-AR', {
+  timeZone: zone,
+  hourCycle: 'h23',
+  weekday: 'short',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const monthLong = /* @__PURE__ */ new Intl.DateTimeFormat('es-AR', {
+  timeZone: zone,
+  month: 'long',
+});
+
+type Amount = string | number;
+const parts = (date: Date) =>
+  Object.fromEntries(clock.formatToParts(date).map((p) => [p.type, p.value]));
+
+/** `$ 475.000,00`, for columns and totals. */
+export const money = (value: Amount) => `$${nbsp}${full.format(Number(value))}`;
+/** `$ 475.000`, and `$ 108.600,50` with cents, for sentences. */
+export const moneyText = (value: Amount) =>
+  `$${nbsp}${sentence.format(Number(value))}`;
+/** `38,00 h`, for columns and totals. */
+export const hours = (value: Amount) => `${full.format(Number(value))}${nbsp}h`;
+/** `38 h` and `1,5 h`, for sentences. */
+export const hoursText = (value: Amount) =>
+  `${short.format(Number(value))}${nbsp}h`;
+
+/** The year to show, or nothing when it is this year in Argentina. */
+const otherYear = (year: string) => (isoDay().startsWith(year) ? '' : year);
+
+/** The day in Argentina as `yyyy-MM-dd`. */
+export const isoDay = (date = new Date()) => {
+  const p = parts(date);
+  return `${p.year}-${p.month}-${p.day}`;
+};
+export const thisMonth = () => isoDay().slice(0, 7);
+/** The instant of a day and a time in Argentina. */
+export const instant = (day: string, time = '00:00') =>
+  new Date(`${day}T${time}:00-03:00`);
+
+/** `jue 24/12`, with the year when it is not this year in Argentina. */
+export const day = (date: Date) => {
+  const p = parts(date);
+  const year = otherYear(p.year!);
+  return `${p.weekday}${nbsp}${p.day}/${p.month}${year && `/${year}`}`;
+};
+
+const time = (date: Date) => {
+  const p = parts(date);
+  return `${p.hour}:${p.minute}`;
+};
+/** `08:00 a 09:30`. The end is rounded to the minute. */
+export const times = (date: Date, length: Amount) => {
+  const end = new Date(
+    date.getTime() + Math.round(Number(length) * 60) * 60_000,
+  );
+  return `${time(date)}${nbsp}a${nbsp}${time(end)}`;
+};
+
+/** `diciembre`, with the year when it is not this year in Argentina. */
+export const monthName = (month: string) => {
+  const date = instant(`${month}-15`);
+  const name = monthLong.format(date);
+  return `${name} ${otherYear(parts(date).year!)}`.trim();
+};
+/** Moves a `yyyy-MM` by months, over the end of a year too. */
+export const addMonths = (month: string, by: number) => {
+  const [year, index] = month.split('-').map(Number);
+  return new Date(Date.UTC(year!, index! - 1 + by, 15))
+    .toISOString()
+    .slice(0, 7);
+};
+
+/** `Apellido Nombre`. */
+export const fullName = (person: { name: string; lastName: string }) =>
+  `${person.lastName} ${person.name}`;
+
+/** The words of a text in lowercase and with no accents. */
+export const words = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .split(/\s+/);
+/** True when every word of the query is in the text. An empty query matches. */
+export const matches = (text: string, query: string) => {
+  const plain = words(text).join(' ');
+  return words(query).every((word) => plain.includes(word));
+};
