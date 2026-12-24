@@ -9,7 +9,7 @@ let remoteKeys: JWTVerifyGetKey | undefined;
 export async function accessEmail(
   request: Request,
   env: AccessEnv,
-  keys?: JWTVerifyGetKey
+  keys?: JWTVerifyGetKey,
 ): Promise<string | null> {
   const issuer = env.ACCESS_TEAM_DOMAIN;
   const audience = env.ACCESS_AUD;
@@ -23,9 +23,9 @@ export async function accessEmail(
       request.headers.get('Cf-Access-Jwt-Assertion') ?? '',
       keys ??
         (remoteKeys ??= createRemoteJWKSet(
-          new URL(`${issuer}/cdn-cgi/access/certs`)
+          new URL(`${issuer}/cdn-cgi/access/certs`),
         )),
-      { issuer, audience, algorithms: ['RS256'] }
+      { issuer, audience, algorithms: ['RS256'] },
     );
     return typeof payload.email === 'string' ? payload.email : null;
   } catch (error) {

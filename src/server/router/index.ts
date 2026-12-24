@@ -1,25 +1,10 @@
-import { adminRouter } from './admin';
-import { analyticsRouter } from './analytics';
-import { authRouter } from './auth';
-import { classSessionRouter } from './class-session';
-import { paymentRouter } from './payment-router';
-import { ratesRouter } from './rates-router';
-import { studentRouter } from './student';
-import { teacherPaymentRouter } from './teacher-payment-router';
-import { teacherRouter } from './teacher-router';
-import { router } from './trpc';
+import { procedure, router } from './trpc.ts';
 
 export const appRouter = router({
-  rates: ratesRouter,
-  payments: paymentRouter,
-  teacherPayments: teacherPaymentRouter,
-  teachers: teacherRouter,
-  students: studentRouter,
-  classSessions: classSessionRouter,
-  auth: authRouter,
-  analytics: analyticsRouter,
-  admin: adminRouter,
+  me: procedure.query(({ ctx }) => ({
+    email: ctx.email,
+    logoutUrl: ctx.logoutUrl,
+  })),
 });
 
-// export type definition of API
 export type AppRouter = typeof appRouter;

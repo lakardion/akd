@@ -1,23 +1,60 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
-input[type="number"] {
+@theme {
+  --color-primary: #b33432;
+  --color-primary-50: #f3d3d3;
+  --color-primary-100: #eec3c3;
+  --color-primary-200: #e5a4a3;
+  --color-primary-300: #dc8483;
+  --color-primary-400: #d36563;
+  --color-primary-500: #cb4543;
+  --color-primary-600: #b33432;
+  --color-primary-700: #872726;
+  --color-primary-800: #5b1b1a;
+  --color-primary-900: #2f0e0d;
+
+  --color-secondary: #dfbbb1;
+  --color-secondary-50: #f1e1dc;
+  --color-secondary-100: #ebd4ce;
+  --color-secondary-200: #dfbbb1;
+  --color-secondary-300: #cf9889;
+  --color-secondary-400: #be7661;
+  --color-secondary-500: #a45843;
+  --color-secondary-600: #7d4333;
+  --color-secondary-700: #552e23;
+  --color-secondary-800: #2d1812;
+  --color-secondary-900: #050302;
+
+  --color-blackish: #1e1e1e;
+  --color-blackish-50: #cbcbcb;
+  --color-blackish-100: #c1c1c1;
+  --color-blackish-200: #adadad;
+  --color-blackish-300: #989898;
+  --color-blackish-400: #848484;
+  --color-blackish-500: #707070;
+  --color-blackish-600: #5b5b5b;
+  --color-blackish-700: #474747;
+  --color-blackish-800: #323232;
+  --color-blackish-900: #1e1e1e;
+
+  --color-accent: #94bfbe;
+  --color-accent-50: #ffffff;
+  --color-accent-100: #fafcfc;
+  --color-accent-200: #e1eded;
+  --color-accent-300: #c7dedd;
+  --color-accent-400: #aecece;
+  --color-accent-500: #94bfbe;
+  --color-accent-600: #71aaa9;
+  --color-accent-700: #558e8d;
+  --color-accent-800: #406b6a;
+  --color-accent-900: #2b4847;
+}
+
+input[type='number'] {
   -moz-appearance: textfield;
 }
 
 input::-webkit-outer-spin-button,
 input::-webkit-inner-spin-button {
   -webkit-appearance: none;
-}
-
-/* React select */
-.akd-container .akd__control {
-  @apply bg-secondary-100 border-none;
-}
-.akd-container .akd__placeholder {
-  @apply text-slate-500;
-}
-.akd__control.akd__control--is-focused {
-  @apply shadow-none outline-none ring-2 ring-blackish-900;
 }
