@@ -7,12 +7,14 @@ import { useState } from 'react';
 import { z } from 'zod';
 import { AddClass } from '../../components/add-class.tsx';
 import { IconButton } from '../../components/button.tsx';
+import { DebtSheet, owes } from '../../components/charge-sheet.tsx';
 import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { Modal } from '../../components/modal.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
 import { PageHeader } from '../../components/page-header.tsx';
 import { Spinner } from '../../components/spinner.tsx';
+import { Button } from '../../components/ui/button.tsx';
 import { AddPayment } from '../../components/student-payments.tsx';
 import { fullName, methodLabels } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
@@ -124,6 +126,7 @@ function History({ studentId }: { studentId: string }) {
  * opens with old values.
  */
 function Student({ id }: { id: string }) {
+  const [isCharging, setIsCharging] = useState(false);
   const { data: student, error } = useQuery(
     trpc.students.single.queryOptions({ id }, { gcTime: 0 }),
   );
@@ -145,12 +148,19 @@ function Student({ id }: { id: string }) {
           {status.label}
         </p>
         <p>Saldo: {student.balance} h</p>
-        {Number(student.debtHours) > 0 && (
+        {owes(student) && (
           <p className="text-red-500">
             Deuda: {student.debtHours} h ($ {student.debtAmount})
           </p>
         )}
       </div>
+      {owes(student) && (
+        <Button onClick={() => setIsCharging(true)}>Cobrar deuda</Button>
+      )}
+      {/** Outside of the debt check: the save clears the debt while the sheet fades out. */}
+      {isCharging && (
+        <DebtSheet student={student} onClose={() => setIsCharging(false)} />
+      )}
       <AddPayment student={student} />
       <AddClass student={student} disabled={!student.isActive} />
       <History studentId={id} />

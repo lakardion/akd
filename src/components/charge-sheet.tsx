@@ -1,0 +1,197 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { useState, type ReactNode } from 'react';
+import {
+  fullName,
+  instant,
+  isoDay,
+  moneyText,
+  type Method,
+} from '../format.ts';
+import { errorText, trpc } from '../trpc.ts';
+import { DayField, MethodField } from './fields.tsx';
+import { FormSheet } from './form-sheet.tsx';
+import { Bone, EmptyState, ErrorState, Skeleton } from './states.tsx';
+import { toast } from './ui/toast.tsx';
+import { DateText, Hours, Money, PersonName } from './values.tsx';
+
+type Student = { id: string; name: string; lastName: string };
+
+/** A small debt can cost `0.00`, so read its hours. */
+export const owes = (student: { debtHours: string }) =>
+  Number(student.debtHours) > 0;
+
+/**
+ * What every cobro shares. It is open from its mount, and `onClose` runs after
+ * it faded out, so the caller renders it only while it is wanted.
+ */
+function ChargeForm({
+  student,
+  title,
+  total,
+  mutation,
+  onSave,
+  onClose,
+  children,
+}: {
+  student: Student;
+  title: string;
+  /** Without it the save is off. */
+  total?: string | number;
+  mutation: { isPending: boolean; error: unknown };
+  onSave: (
+    payment: { studentId: string; date: Date; paymentMethod: Method },
+    options: { onSuccess: () => void },
+  ) => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(true);
+  const [initialDay] = useState(isoDay);
+  const [day, setDay] = useState(initialDay);
+  const [method, setMethod] = useState<Method>('CASH');
+  const [isSent, setIsSent] = useState(false);
+  return (
+    <FormSheet
+      open={open}
+      onClose={() => setOpen(false)}
+      onClosed={onClose}
+      title={title}
+      /** An empty day is a change too: somebody is typing. */
+      isDirty={day !== initialDay || method !== 'CASH'}
+      isPending={mutation.isPending}
+      canSave={total !== undefined}
+      error={errorText(mutation.error)}
+      total={
+        <p role="status" className="flex items-baseline gap-3">
+          <span className="font-semibold">Total</span>
+          <span className="text-2xl font-bold">
+            <Money value={total} />
+          </span>
+        </p>
+      }
+      submit={mutation.isPending ? 'Registrando…' : 'Registrar cobro'}
+      onSubmit={() => {
+        setIsSent(true);
+        if (!day || total === undefined) return;
+        onSave(
+          {
+            studentId: student.id,
+            date: instant(day),
+            paymentMethod: method,
+          },
+          {
+            onSuccess: () => {
+              setOpen(false);
+              toast.success(
+                `Cobraste ${moneyText(total)} a ${fullName(student)}.`,
+              );
+            },
+          },
+        );
+      }}
+    >
+      <Link
+        to="/alumnos/$id"
+        params={{ id: student.id }}
+        className="flex min-h-11 items-center text-lg underline-offset-4 hover:underline lg:min-h-0"
+      >
+        <PersonName person={student} />
+      </Link>
+      <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
+        <DayField
+          label="Fecha"
+          value={day}
+          onChange={setDay}
+          error={isSent && !day ? 'Elegí una fecha.' : undefined}
+        />
+        <MethodField value={method} onChange={setMethod} />
+      </div>
+      {children}
+    </FormSheet>
+  );
+}
+
+/** Charges all the classes that a student owes. */
+export function DebtSheet({
+  student,
+  onClose,
+}: {
+  student: Student;
+  onClose: () => void;
+}) {
+  const pay = useMutation(trpc.payments.payDebtTotal.mutationOptions());
+  /** After the save the list stays as it was until the sheet is gone. */
+  const debts = useQuery(
+    trpc.students.debts.queryOptions(
+      { studentId: student.id },
+      { gcTime: 0, enabled: pay.isIdle || pay.isError },
+    ),
+  );
+  /** The server stores the sum of these rounded amounts. */
+  const total =
+    debts.isSuccess && !debts.isFetching && debts.data.length > 0
+      ? debts.data.reduce((sum, row) => sum + Number(row.amount), 0)
+      : undefined;
+  return (
+    <ChargeForm
+      student={student}
+      title="Cobrar deuda"
+      total={total}
+      mutation={pay}
+      onSave={pay.mutate}
+      onClose={onClose}
+    >
+      <section aria-label="Clases que debe" className="flex flex-col">
+        <h3 className="border-b-2 border-axis pb-1.5 text-sm font-semibold">
+          Se cobran todas las clases que debe
+        </h3>
+        {debts.isError && (
+          <ErrorState
+            onRetry={() => void debts.refetch()}
+            isRetrying={debts.isFetching}
+          >
+            {errorText(debts.error)}
+          </ErrorState>
+        )}
+        {debts.isPending && !debts.isError && (
+          <Skeleton className="mt-3 flex flex-col gap-3">
+            <Bone className="w-2/3" />
+            <Bone className="w-1/2" />
+          </Skeleton>
+        )}
+        {debts.data?.length === 0 && (
+          <EmptyState>Ya no debe ninguna clase.</EmptyState>
+        )}
+        <ul>
+          {debts.data?.map((row) => (
+            <li
+              key={row.id}
+              className="flex justify-between gap-4 border-b py-2"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <DateText date={row.date} />
+                {!row.isGiven && (
+                  <span className="text-muted-foreground"> · futura</span>
+                )}
+                <span className="block text-sm text-muted-foreground">
+                  {fullName({
+                    name: row.teacherName,
+                    lastName: row.teacherLastName,
+                  })}
+                </span>
+              </span>
+              <span className="text-right whitespace-nowrap">
+                <Money value={row.amount} />
+                <span className="block text-sm text-muted-foreground">
+                  <Hours short value={row.hours} /> ×{' '}
+                  <Money short value={row.rate} />
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </ChargeForm>
+  );
+}
