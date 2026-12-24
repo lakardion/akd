@@ -50,3 +50,21 @@ export const DebtMark = ({
     {children}
   </span>
 );
+
+/** A bar for hours, on a scale where `max` hours are 88 px. It only decorates: the hours are in the text next to it. */
+export const HourBar = ({
+  value,
+  max,
+  isDebt,
+}: {
+  value: string | number;
+  max: number;
+  isDebt?: boolean;
+}) => (
+  <span
+    aria-hidden
+    data-slot="hour-bar"
+    className={`hidden h-3.5 xl:block ${isDebt ? 'border border-debt-edge bg-debt-bar' : 'bg-bar'}`}
+    style={{ width: (Number(value) / max) * 88 }}
+  />
+);

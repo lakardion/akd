@@ -44,7 +44,14 @@ import { RadioGroup, RadioGroupItem } from './ui/radio-group.tsx';
 import { Separator } from './ui/separator.tsx';
 import { toast } from './ui/toast.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.tsx';
-import { DateText, DebtMark, Hours, Money, PersonName } from './values.tsx';
+import {
+  DateText,
+  DebtMark,
+  HourBar,
+  Hours,
+  Money,
+  PersonName,
+} from './values.tsx';
 
 const person = { name: 'Abril', lastName: 'Acuña' };
 
@@ -446,6 +453,8 @@ export function Gallery() {
             <Money value="108600.5" />
           </DebtMark>
         </span>
+        <HourBar value="38" max={38} isDebt />
+        <HourBar value="9" max={38} />
       </Part>
       <Part title="Estados">
         <Skeleton className="flex w-full flex-col gap-3">
