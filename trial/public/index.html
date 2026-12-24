@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>akd trial</title>
+    <style>
+      body { font: 1rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 40rem; padding: 1rem; }
+      button { font: inherit; padding: 0.75rem 1rem; margin: 0 0.5rem 0.5rem 0; min-height: 3rem; }
+      #log { background: #f4f4f4; padding: 0.75rem; min-height: 8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>akd trial</h1>
+      <p>
+        <button id="me" type="button">Who am I</button>
+        <button id="write" type="button">One write</button>
+        <button id="fail" type="button">Forced error</button>
+        <button id="batch" type="button">20 writes after 10 minutes</button>
+      </p>
+      <p id="idle">No request yet.</p>
+      <p>Keep this tab open with the screen on while it waits.</p>
+      <div id="log" role="log" aria-live="polite" tabindex="0"></div>
+    </main>
+    <script>
+      const log = document.getElementById('log');
+      const idle = document.getElementById('idle');
+      let last = null;
+      let waiting = false;
+
+      const say = (text) => {
+        log.textContent += new Date().toISOString().slice(11, 19) + ' ' + text + '\n';
+      };
+
+      async function call(method, path) {
+        const started = performance.now();
+        const response = await fetch(path, {
+          method,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
+        last = Date.now();
+        const text = await response.text();
+        const ms = Math.round(performance.now() - started);
+        say(method + ' ' + path + ' -> ' + response.status + ' in ' + ms + ' ms ' + text);
+        return { status: response.status, body: response.ok ? JSON.parse(text) : null };
+      }
+
+      const count = async () => (await call('GET', '/api/me')).body?.payments;
+
+      document.getElementById('me').onclick = () => call('GET', '/api/me');
+      document.getElementById('write').onclick = () => call('POST', '/api/write');
+      document.getElementById('fail').onclick = async () => {
+        const before = await count();
+        const { status } = await call('POST', '/api/write?fail=1');
+        const after = await count();
+        const ok = status === 500 && Number.isInteger(before) && before === after;
+        say(ok ? 'Same count: the rollback worked.' : 'Check failed: ' + status + ', ' + before + ' -> ' + after);
+      };
+
+      document.getElementById('batch').onclick = async () => {
+        if (waiting) return;
+        waiting = true;
+        const wait = 10 * 60 * 1000;
+        say('Waiting until 10 minutes have passed since the last request.');
+        while (last === null || Date.now() - last < wait) {
+          if (last === null) last = Date.now();
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        for (let i = 1; i <= 20; i++) {
+          say('Write ' + i + ' of 20');
+          await call('POST', '/api/write');
+        }
+        say('Done.');
+        waiting = false;
+      };
+
+      setInterval(() => {
+        if (last !== null) idle.textContent = 'Seconds since the last request: ' + Math.round((Date.now() - last) / 1000);
+      }, 1000);
+    </script>
+  </body>
+</html>

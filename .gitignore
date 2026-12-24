@@ -38,3 +38,8 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+# trial worker
+node_modules
+.wrangler
+.dev.vars
