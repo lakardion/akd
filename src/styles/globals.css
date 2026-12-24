@@ -1,7 +1,129 @@
+@layer ui-sdk;
 @import 'tailwindcss';
+@import 'tw-animate-css';
+@import './shadcn.css';
 
+@custom-variant dark (&:is(.dark *));
+
+/** Archivo, by Omnibus-Type (Buenos Aires). SIL Open Font License 1.1, see fonts/OFL.txt. */
+@font-face {
+  font-family: 'Archivo';
+  font-style: normal;
+  font-weight: 400 800;
+  font-stretch: 75% 125%;
+  font-display: swap;
+  src: url('./fonts/archivo-latin.woff2') format('woff2');
+}
+
+@theme inline {
+  --font-sans: 'Archivo', system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--background);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--background);
+  --color-popover-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-sidebar: var(--muted);
+  --color-sidebar-foreground: var(--foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-edge: var(--primary-edge);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--foreground);
+  --color-secondary-foreground: var(--background);
+  --color-destructive: var(--destructive);
+  --color-destructive-wash: var(--destructive-wash);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-debt: var(--debt);
+  --color-debt-foreground: var(--debt-foreground);
+  --color-debt-edge: var(--debt-edge);
+  --color-debt-bar: var(--debt-bar);
+  --color-toast: var(--toast);
+  --color-toast-foreground: var(--toast-foreground);
+  --color-axis: var(--axis);
+  --color-bar: var(--bar);
+  --color-logo: var(--logo);
+  --color-skeleton: var(--skeleton);
+  --color-scrim: var(--scrim);
+  --shadow-float: var(--shadow);
+  --radius-xs: var(--radius);
+  --radius-sm: var(--radius);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
+  --radius-2xl: var(--radius);
+  --radius-3xl: var(--radius);
+  --radius-4xl: var(--radius);
+  --radius: var(--radius);
+}
+
+:root {
+  color-scheme: light;
+  --background: #fffdf8;
+  --muted: #efe9de;
+  --accent: #f7f2e8;
+  --border: #dcd4c5;
+  --axis: #282520;
+  --input: #82786b;
+  --foreground: #282520;
+  --muted-foreground: #645d53;
+  --bar: #988d7e;
+  --skeleton: #e6dfd2;
+  --logo: #b33432;
+  --primary: #b33432;
+  --primary-hover: #942827;
+  --primary-edge: #b33432;
+  --primary-foreground: #ffffff;
+  --destructive: #a62d2b;
+  --destructive-wash: #fbeeed;
+  --debt: #ffe352;
+  --debt-foreground: #282520;
+  --debt-bar: #ffe352;
+  --debt-edge: #8a6d00;
+  --toast: #282520;
+  --toast-foreground: #f8f3ea;
+  --ring: #282520;
+  --scrim: rgb(40 37 32 / 0.45);
+  --shadow: 0 16px 40px rgb(40 37 32 / 0.22);
+  --radius: 3px;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #1e1b17;
+  --muted: #2d2822;
+  --accent: #26221d;
+  --border: #3e372e;
+  --axis: #b9ad9c;
+  --input: #8a7e6f;
+  --foreground: #f1eadf;
+  --muted-foreground: #b5a999;
+  --bar: #7b7062;
+  --skeleton: #352f27;
+  --logo: #e5817d;
+  --primary-hover: #c23f3c;
+  --primary-edge: #e0726e;
+  --destructive: #f2938f;
+  --destructive-wash: #321c1c;
+  --debt: #574800;
+  --debt-foreground: #ffe352;
+  --debt-bar: #d9b91f;
+  --debt-edge: #d9b91f;
+  --toast: #f1eadf;
+  --toast-foreground: #1e1b17;
+  --ring: #fbf6ec;
+  --scrim: rgb(0 0 0 / 0.6);
+  --shadow: 0 16px 40px rgb(0 0 0 / 0.55);
+}
+
+/** The old screens use these numbered scales. */
 @theme {
-  --color-primary: #b33432;
   --color-primary-50: #f3d3d3;
   --color-primary-100: #eec3c3;
   --color-primary-200: #e5a4a3;
@@ -13,7 +135,6 @@
   --color-primary-800: #5b1b1a;
   --color-primary-900: #2f0e0d;
 
-  --color-secondary: #dfbbb1;
   --color-secondary-50: #f1e1dc;
   --color-secondary-100: #ebd4ce;
   --color-secondary-200: #dfbbb1;
@@ -37,7 +158,6 @@
   --color-blackish-800: #323232;
   --color-blackish-900: #1e1e1e;
 
-  --color-accent: #94bfbe;
   --color-accent-50: #ffffff;
   --color-accent-100: #fafcfc;
   --color-accent-200: #e1eded;
@@ -50,8 +170,22 @@
   --color-accent-900: #2b4847;
 }
 
-/** Tailwind 4 leaves buttons with the default cursor. */
 @layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /** Tailwind 4 leaves buttons with the default cursor. */
   button:enabled {
     cursor: pointer;
   }
