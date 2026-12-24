@@ -18,6 +18,7 @@ import { Route as PreciosIndexRouteImport } from './routes/precios/index'
 import { Route as PreciosAlumnosRouteImport } from './routes/precios/alumnos'
 import { Route as PreciosProfesoresRouteImport } from './routes/precios/profesores'
 import { Route as ProfesoresIndexRouteImport } from './routes/profesores/index'
+import { Route as ProfesoresIdRouteImport } from './routes/profesores/$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -64,6 +65,11 @@ const ProfesoresIndexRoute = ProfesoresIndexRouteImport.update({
   path: '/profesores/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ProfesoresIdRoute = ProfesoresIdRouteImport.update({
+  id: '/profesores/$id',
+  path: '/profesores/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -72,6 +78,7 @@ export interface FileRoutesByFullPath {
   '/alumnos/$id': typeof AlumnosIdRoute
   '/precios/alumnos': typeof PreciosAlumnosRoute
   '/precios/profesores': typeof PreciosProfesoresRoute
+  '/profesores/$id': typeof ProfesoresIdRoute
   '/alumnos/': typeof AlumnosIndexRoute
   '/precios/': typeof PreciosIndexRoute
   '/profesores/': typeof ProfesoresIndexRoute
@@ -82,6 +89,7 @@ export interface FileRoutesByTo {
   '/alumnos/$id': typeof AlumnosIdRoute
   '/precios/alumnos': typeof PreciosAlumnosRoute
   '/precios/profesores': typeof PreciosProfesoresRoute
+  '/profesores/$id': typeof ProfesoresIdRoute
   '/alumnos': typeof AlumnosIndexRoute
   '/precios': typeof PreciosIndexRoute
   '/profesores': typeof ProfesoresIndexRoute
@@ -94,6 +102,7 @@ export interface FileRoutesById {
   '/alumnos/$id': typeof AlumnosIdRoute
   '/precios/alumnos': typeof PreciosAlumnosRoute
   '/precios/profesores': typeof PreciosProfesoresRoute
+  '/profesores/$id': typeof ProfesoresIdRoute
   '/alumnos/': typeof AlumnosIndexRoute
   '/precios/': typeof PreciosIndexRoute
   '/profesores/': typeof ProfesoresIndexRoute
@@ -107,6 +116,7 @@ export interface FileRouteTypes {
     | '/alumnos/$id'
     | '/precios/alumnos'
     | '/precios/profesores'
+    | '/profesores/$id'
     | '/alumnos/'
     | '/precios/'
     | '/profesores/'
@@ -117,6 +127,7 @@ export interface FileRouteTypes {
     | '/alumnos/$id'
     | '/precios/alumnos'
     | '/precios/profesores'
+    | '/profesores/$id'
     | '/alumnos'
     | '/precios'
     | '/profesores'
@@ -128,6 +139,7 @@ export interface FileRouteTypes {
     | '/alumnos/$id'
     | '/precios/alumnos'
     | '/precios/profesores'
+    | '/profesores/$id'
     | '/alumnos/'
     | '/precios/'
     | '/profesores/'
@@ -138,6 +150,7 @@ export interface RootRouteChildren {
   PreciosRouteRoute: typeof PreciosRouteRouteWithChildren
   ClasesRoute: typeof ClasesRoute
   AlumnosIdRoute: typeof AlumnosIdRoute
+  ProfesoresIdRoute: typeof ProfesoresIdRoute
   AlumnosIndexRoute: typeof AlumnosIndexRoute
   ProfesoresIndexRoute: typeof ProfesoresIndexRoute
 }
@@ -207,6 +220,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProfesoresIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/profesores/$id': {
+      id: '/profesores/$id'
+      path: '/profesores/$id'
+      fullPath: '/profesores/$id'
+      preLoaderRoute: typeof ProfesoresIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -231,6 +251,7 @@ const rootRouteChildren: RootRouteChildren = {
   PreciosRouteRoute: PreciosRouteRouteWithChildren,
   ClasesRoute: ClasesRoute,
   AlumnosIdRoute: AlumnosIdRoute,
+  ProfesoresIdRoute: ProfesoresIdRoute,
   AlumnosIndexRoute: AlumnosIndexRoute,
   ProfesoresIndexRoute: ProfesoresIndexRoute,
 }

@@ -5,7 +5,7 @@ import {
   useMutation,
   useQuery,
 } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -123,7 +123,9 @@ function TeacherRow({
       active={active}
       onOpen={onOpen}
     >
-      {name}
+      <Link to="/profesores/$id" params={{ id }} className="hover:underline">
+        {name}
+      </Link>
     </PersonRow>
   );
 }
