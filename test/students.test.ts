@@ -101,7 +101,12 @@ test('history is newest first and only of the student', async () => {
     studentId: ana,
     month: '2026-12',
   });
-  const payment = { hours: '2.00', value: '100.00', paymentMethod: 'CASH' };
+  const payment = {
+    hours: '2.00',
+    value: '100.00',
+    paymentMethod: 'CASH',
+    isDebtPayment: false,
+  };
   assert.deepEqual(history, [
     {
       type: 'payment',
@@ -114,8 +119,12 @@ test('history is newest first and only of the student', async () => {
       id: session,
       date: new Date('2026-12-10T12:00:00Z'),
       hours: '1.00',
+      teacherId: facts.teacherId,
       teacherName: 'Bo',
       teacherLastName: 'Diaz',
+      isGiven: true,
+      debtHours: '0.00',
+      debtAmount: '0.00',
     },
     {
       type: 'payment',

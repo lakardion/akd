@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { z } from 'zod';
 import {
   classSessionId,
@@ -10,7 +11,7 @@ import {
   saveClassSession,
   unpaidClassSessions,
 } from '../ledger.ts';
-import { cursor, readPage } from './queries.ts';
+import { classStudents, cursor, isGiven, readPage } from './queries.ts';
 import { procedure, router } from './trpc.ts';
 
 export const classSessionsRouter = router({
@@ -77,8 +78,47 @@ export const classSessionsRouter = router({
   unpaid: procedure
     .input(z.strictObject({ teacherId: z.uuid() }))
     .query(({ ctx, input }) =>
-      unpaidClassSessions(ctx.db, input.teacherId).execute(),
+      unpaidClassSessions(ctx.db, input.teacherId)
+        .select([isGiven.as('isGiven'), classStudents.as('students')])
+        .execute(),
     ),
+  /** The next 5 classes that are not given, of a student or of a teacher. */
+  next: procedure
+    .input(
+      z.union([
+        z.strictObject({ studentId: z.uuid() }),
+        z.strictObject({ teacherId: z.uuid() }),
+      ]),
+    )
+    .query(({ ctx, input }) => {
+      const select = ctx.db
+        .selectFrom('class_session')
+        .innerJoin('teacher', 'teacher.id', 'class_session.teacher_id')
+        .select([
+          'class_session.id',
+          'class_session.date',
+          'class_session.hours',
+          'teacher.name as teacherName',
+          'teacher.last_name as teacherLastName',
+          classStudents.as('students'),
+        ])
+        .where(sql<boolean>`not ${isGiven}`)
+        .orderBy('class_session.date')
+        .orderBy('class_session.id')
+        .limit(5);
+      return (
+        'studentId' in input
+          ? select.where(
+              'class_session.id',
+              'in',
+              ctx.db
+                .selectFrom('class_session_student')
+                .select('class_session_id')
+                .where('student_id', '=', input.studentId),
+            )
+          : select.where('class_session.teacher_id', '=', input.teacherId)
+      ).execute();
+    }),
   delete: procedure
     .input(classSessionId)
     .mutation(({ ctx, input }) => deleteClassSession(ctx.db, input)),

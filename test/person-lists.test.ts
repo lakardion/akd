@@ -2,36 +2,17 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { instant, thisMonth } from '../src/format.ts';
 import { testDb } from './db.ts';
-import { ledger } from './ledger-fixtures.ts';
+import { hoursFromNow, ledger } from './ledger-fixtures.ts';
 
 const db = await testDb();
 after(() => db.destroy());
-const { api, facts, addRate, addStudent } = await ledger(db);
+const { api, facts, addRate, addStudent, teach } = await ledger(db);
 
 const hour = 3_600_000;
-const from = (hours: number) => new Date(Date.now() + hours * hour);
 const monthStart = instant(`${thisMonth()}-01`);
 
 const addTeacher = async (lastName: string) =>
   (await api.teachers.create({ name: 'Tea', lastName })).id;
-const teach = async (
-  teacherId: string,
-  date: Date,
-  hours: string,
-  students: string[],
-  rate = '100',
-  teacherRateId = facts.teacherRateId,
-) =>
-  (
-    await api.classSessions.create({
-      ...facts,
-      teacherId,
-      teacherRateId,
-      date,
-      hours,
-      students: students.map((studentId) => ({ studentId, rate })),
-    })
-  ).id;
 const teacherRow = async (lastName: string) =>
   (await api.teachers.list()).find((row) => row.lastName === lastName)!;
 const studentRow = async (lastName: string) =>
@@ -40,10 +21,10 @@ const studentRow = async (lastName: string) =>
 test('given, running and coming classes are split', async () => {
   const teacherId = await addTeacher('Alfa');
   const studentId = await addStudent(undefined, 'Sol', 'Alfa');
-  const given = from(-48);
+  const given = hoursFromNow(-48);
   await teach(teacherId, given, '1', [studentId]);
-  await teach(teacherId, from(-1), '2', [studentId]);
-  await teach(teacherId, from(24), '1', [studentId]);
+  await teach(teacherId, hoursFromNow(-1), '2', [studentId]);
+  await teach(teacherId, hoursFromNow(24), '1', [studentId]);
   const row = await teacherRow('Alfa');
   assert.deepEqual(
     [row.givenAmount, row.givenClasses, row.comingAmount, row.comingClasses],
@@ -84,7 +65,7 @@ test('only a given class from before this month is due', async () => {
 });
 
 test('a class with no students adds nothing', async () => {
-  await teach(await addTeacher('Gama'), from(-48), '2', []);
+  await teach(await addTeacher('Gama'), hoursFromNow(-48), '2', []);
   const row = await teacherRow('Gama');
   assert.deepEqual(
     [row.givenAmount, row.givenClasses, row.unpaidSince],
@@ -97,9 +78,23 @@ test('each class is rounded before the sum', async () => {
   const teacherId = await addTeacher('Delta');
   const studentId = await addStudent(undefined, 'Sol', 'Delta');
   for (const when of [-48, -49])
-    await teach(teacherId, from(when), '0.01', [studentId], '0.50', cheap);
+    await teach(
+      teacherId,
+      hoursFromNow(when),
+      '0.01',
+      [studentId],
+      '0.50',
+      cheap,
+    );
   for (const when of [24, 25])
-    await teach(teacherId, from(when), '0.01', [studentId], '0.50', cheap);
+    await teach(
+      teacherId,
+      hoursFromNow(when),
+      '0.01',
+      [studentId],
+      '0.50',
+      cheap,
+    );
   assert.equal((await teacherRow('Delta')).givenAmount, '0.02');
   const student = await studentRow('Delta');
   assert.equal(student.comingDebtAmount, '0.02');
@@ -108,7 +103,7 @@ test('each class is rounded before the sum', async () => {
 
 test('a debt of 0.00 still counts as a class', async () => {
   const studentId = await addStudent(undefined, 'Sol', 'Eps');
-  const date = from(-48);
+  const date = hoursFromNow(-48);
   await teach(await addTeacher('Eps'), date, '0.01', [studentId], '0.01');
   const row = await studentRow('Eps');
   assert.deepEqual(
@@ -124,7 +119,7 @@ test('a debt of 0.00 still counts as a class', async () => {
 test('an inactive person stays in the lists', async () => {
   const teacherId = await addTeacher('Zeta');
   const studentId = await addStudent(undefined, 'Sol', 'Zeta');
-  await teach(teacherId, from(-48), '1', [studentId]);
+  await teach(teacherId, hoursFromNow(-48), '1', [studentId]);
   await api.teachers.delete({ id: teacherId });
   await api.students.delete({ id: studentId });
   const teacher = await teacherRow('Zeta');
@@ -136,7 +131,7 @@ test('an inactive person stays in the lists', async () => {
 test('a paid debt and a paid class do not count', async () => {
   const teacherId = await addTeacher('Eta');
   const studentId = await addStudent(undefined, 'Sol', 'Eta');
-  const id = await teach(teacherId, from(-48), '1', [studentId]);
+  const id = await teach(teacherId, hoursFromNow(-48), '1', [studentId]);
   await api.payments.payDebtTotal({
     studentId,
     date: facts.date,

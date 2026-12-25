@@ -4,6 +4,11 @@ import { appRouter } from '../src/server/router/index.ts';
 
 const date = new Date('2026-12-01T12:00:00Z');
 
+const hour = 3_600_000;
+/** The instant this many hours from now. */
+export const hoursFromNow = (hours: number) =>
+  new Date(Date.now() + hours * hour);
+
 /** Short actions for the ledger tests. Ledger writes go through the API. */
 export async function ledger(db: Kysely<Database>) {
   const api = appRouter.createCaller({ db, email: '', logoutUrl: '' });
@@ -52,6 +57,25 @@ export async function ledger(db: Kysely<Database>) {
     },
     pay,
     payDebt,
+    /** Creates a class of the teacher. Each student has the same rate. */
+    async teach(
+      teacherId: string,
+      date: Date,
+      hours: string,
+      students: string[],
+      rate = '100',
+      teacherRateId = facts.teacherRateId,
+    ) {
+      const { id } = await api.classSessions.create({
+        ...facts,
+        teacherId,
+        teacherRateId,
+        date,
+        hours,
+        students: students.map((studentId) => ({ studentId, rate })),
+      });
+      return id;
+    },
     attend: (studentId: string, hours: string, rate?: string) =>
       api.classSessions.create({
         ...facts,
