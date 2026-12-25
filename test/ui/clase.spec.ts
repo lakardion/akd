@@ -97,7 +97,9 @@ const detailAt = (page: Page, id: string) =>
 
 const openSheet = async (page: Page) => {
   await page.goto('/clases');
-  await page.getByRole('button', { name: 'Agregar clase' }).click();
+  await page
+    .getByRole('button', { name: 'Agregar clase', exact: true })
+    .click();
   return page.getByRole('dialog');
 };
 const saveButton = (sheet: Locator) =>
@@ -210,7 +212,9 @@ test('"Back" and Escape ask only after a change', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Clases', exact: true }).click();
   const open = async () => {
-    await page.getByRole('button', { name: 'Agregar clase' }).click();
+    await page
+      .getByRole('button', { name: 'Agregar clase', exact: true })
+      .click();
     return page.getByRole('dialog');
   };
   const asking = page.getByText('¿Descartar los cambios?');

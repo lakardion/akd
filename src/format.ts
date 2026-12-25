@@ -124,6 +124,12 @@ export const monthName = (month: string) => {
 };
 /** `jueves`, in Argentine time. */
 export const weekdayName = (date: Date) => weekdayLong.format(date);
+/** `jueves 5 de marzo`, for a `yyyy-MM-dd`. */
+export const dayText = (date: string) =>
+  `${weekdayName(instant(date))} ${Number(date.slice(8))} de ${monthName(date.slice(0, 7))}`;
+/** `08:30`, for an hour of the day such as 8.5. */
+export const hourText = (hour: number) =>
+  `${String(Math.floor(hour)).padStart(2, '0')}:${hour % 1 ? '30' : '00'}`;
 /** Moves a `yyyy-MM` by months, over the end of a year too. */
 export const addMonths = (month: string, by: number) => {
   const [year, index] = month.split('-').map(Number);

@@ -53,6 +53,21 @@ test('a new form has no person by default', () => {
   assert.deepEqual(values.students, []);
 });
 
+test('a new form starts at the day and the hour of a slot', () => {
+  const values = startValues({
+    type: 'new',
+    day: '2099-03-05',
+    time: '18:30',
+  });
+  assert.equal(values.day, '2099-03-05');
+  assert.equal(values.time, '18:30');
+  assert.deepEqual(
+    classFacts.parse({ ...values, teacher: bo, teacherRateId: 'r', hours: '1' })
+      .date,
+    new Date('2099-03-05T21:30:00Z'),
+  );
+});
+
 test('an edit starts with the day and the hour in Argentina', () => {
   const saved = from('2026-12-24T02:30:00Z');
   const values = startValues({ type: 'edit', from: saved });

@@ -1,5 +1,12 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { hours, instant, isoDay, money, times } from '../../src/format.ts';
+import {
+  fullName,
+  hours,
+  instant,
+  isoDay,
+  money,
+  times,
+} from '../../src/format.ts';
 import { addDays } from '../../src/schedule.ts';
 import {
   answer,
@@ -36,6 +43,7 @@ const showRows = (page: Page, data: Row[]) =>
     data,
     data.map((_, i) => `${i}.date`),
   );
+const slot = (page: Page, at: string) => page.locator(`[data-at="${at}"]`);
 const schedule = (page: Page) => page.getByRole('region', { name: 'Horario' });
 const bandOf = (page: Page, name: string) =>
   page.getByRole('region', { name: new RegExp(`^${name} \\d`) });
@@ -195,6 +203,11 @@ test('a class opens its detail, and Escape keeps the view and the focus', async 
   await expect(page).toHaveURL(/vista=horario/);
   await expect(page).not.toHaveURL(/clase=/);
   await expect(link).toBeFocused();
+  /** The slots lie under the classes, so a click on a class still reaches it. */
+  await link.click();
+  await expect(
+    page.getByRole('dialog', { name: 'Clase', exact: true }),
+  ).toBeVisible();
 });
 
 test('"Horario" and "Lista" switch the view and keep the filter', async ({
@@ -245,8 +258,18 @@ for (const colorScheme of themes)
       await page.goto('/clases?vista=horario');
       await expect(bandOf(page, 'jueves').getByRole('link')).toHaveCount(3);
       await expect(bandOf(page, 'viernes').getByRole('link')).toHaveCount(1);
+      /** A slot covers a half hour from 1280 px up, and an hour below. */
+      await expect(page.locator('[data-at]')).toHaveCount(
+        7 * 16 * (width === 1440 ? 2 : 1),
+      );
       await expectAccessible(page);
       await expectNoSidewaysScroll(page);
+    }
+    /** A label opens to the right of a slot in the first half of the axis and to the left in the second. */
+    for (const at of ['2099-03-04 10:00', '2099-03-04 20:00']) {
+      await slot(page, at).focus();
+      await expect(slot(page, at).locator('span')).toBeVisible();
+      await expectAccessible(page);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/clases?vista=horario');
@@ -752,7 +775,9 @@ test('an empty week says so, keeps its seven bands and opens at its top', async 
   await page.setViewportSize({ width: 1440, height: 500 });
   await showRows(page, []);
   await page.goto('/clases');
-  const text = page.getByText('No hay clases del 2 al 8 de marzo.');
+  const text = page.getByText(
+    'No hay clases del 2 al 8 de marzo. Elegí un hueco para agregar una.',
+  );
   await expect(text).toBeInViewport();
   await expect(page.getByRole('region', { name: /de marzo, / })).toHaveCount(7);
   await expect(fact(page, 'Clases')).toHaveText('0');
@@ -859,4 +884,225 @@ test('a filter keeps the scroll of the schedule', async ({ page }) => {
   await expect(schedule(page)).toHaveCSS('opacity', '1');
   await twoFrames(page);
   expect(await scrollTop(page)).toBe(0);
+});
+
+/** The week of Wednesday 8 April 2099 has no class, and the clock stays on 5 March. */
+const emptyWeek = '/clases?dia=2099-04-08';
+const focusedSlot = (page: Page) =>
+  page.evaluate(() => document.activeElement?.getAttribute('data-at') ?? null);
+
+test('one slot is in the tab order, and the arrow keys move between slots', async ({
+  page,
+}) => {
+  await page.goto(emptyWeek);
+  await expect(page.locator('[data-at]')).toHaveCount(7 * 2 * 14);
+  await expect(page.locator('[data-at][tabindex="0"]')).toHaveCount(1);
+  await payField(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(
+    page.getByRole('button', {
+      name: 'Agregar clase el miércoles 8 de abril a las 08:00',
+    }),
+  ).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await focusedSlot(page)).toBeNull();
+  await page.keyboard.press('Shift+Tab');
+  expect(await focusedSlot(page)).toBe('2099-04-08 08:00');
+  await page.keyboard.press('ArrowRight');
+  expect(await focusedSlot(page)).toBe('2099-04-08 08:30');
+  await page.keyboard.press('ArrowDown');
+  await expect(
+    page.getByRole('button', {
+      name: 'Agregar clase el jueves 9 de abril a las 08:30',
+    }),
+  ).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  expect(await focusedSlot(page)).toBe('2099-04-09 08:30');
+});
+
+test('a move past the edge of the week keeps the focus', async ({ page }) => {
+  await page.goto(emptyWeek);
+  for (const [at, key] of [
+    ['2099-04-06 08:00', 'ArrowLeft'],
+    ['2099-04-06 21:30', 'ArrowRight'],
+    ['2099-04-06 10:00', 'ArrowUp'],
+    ['2099-04-12 10:00', 'ArrowDown'],
+  ] as const) {
+    await slot(page, at).focus();
+    await expect(slot(page, at)).toBeFocused();
+    await page.keyboard.press(key);
+    expect(await focusedSlot(page)).toBe(at);
+  }
+  /** A key with a modifier is not a move. */
+  await slot(page, '2099-04-06 10:00').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  expect(await focusedSlot(page)).toBe('2099-04-06 10:00');
+});
+
+test('a slot opens the form at its hour, and the save keeps the focus on it', async ({
+  page,
+}) => {
+  const teachers = await read(page, 'teachers.list');
+  const teacher = teachers.find((t: { isActive: boolean }) => t.isActive);
+  await page.goto(emptyWeek);
+  const at = '2099-04-09 08:30';
+  await slot(page, at).focus();
+  await page.keyboard.press('Enter');
+  const sheet = page.getByRole('dialog', { name: 'Agregar clase' });
+  await expect(sheet.getByRole('textbox', { name: 'Fecha' })).toHaveValue(
+    '09/04/2099',
+  );
+  await expect(
+    sheet.getByRole('textbox', { name: 'Hora de inicio' }),
+  ).toHaveValue('08:30');
+  await sheet
+    .getByRole('combobox', { name: 'Profesor', exact: true })
+    .fill(teacher.lastName);
+  await sheet.getByRole('option', { name: fullName(teacher) }).click();
+  await sheet
+    .getByRole('combobox', { name: 'Precio del profesor por hora' })
+    .selectOption({ index: 1 });
+  await sheet.getByRole('textbox', { name: 'Duración (h)' }).fill('1');
+  await sheet.getByRole('button', { name: 'Guardar clase' }).click();
+  try {
+    await expect(sheet).toBeHidden();
+    await expect(bandOf(page, 'jueves').getByRole('link')).toHaveCount(1);
+    await expect(bandOf(page, 'jueves').getByRole('link')).toContainText(
+      '08:30',
+    );
+    await expect(slot(page, at)).toBeFocused();
+  } finally {
+    const made = await read(
+      page,
+      'classSessions.range',
+      { from: instant('2099-04-09'), to: instant('2099-04-10') },
+      ['from', 'to'],
+    );
+    for (const { id } of made) await post(page, 'classSessions.delete', { id });
+  }
+});
+
+test('a click on empty space opens the form at the slot under the pointer', async ({
+  page,
+}) => {
+  await showRows(page, thursday());
+  await page.goto('/clases?vista=horario');
+  await expect(bandOf(page, 'jueves').getByRole('link')).toHaveCount(3);
+  await slot(page, '2099-03-05 12:30').click();
+  const sheet = page.getByRole('dialog', { name: 'Agregar clase' });
+  await expect(sheet.getByRole('textbox', { name: 'Fecha' })).toHaveValue(
+    '05/03/2099',
+  );
+  await expect(
+    sheet.getByRole('textbox', { name: 'Hora de inicio' }),
+  ).toHaveValue('12:30');
+});
+
+test('the label of a slot comes into view under the heads', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await showRows(page, weekRows());
+  await page.goto('/clases?vista=horario');
+  await expectOpenAt(page);
+  const at = '2099-03-04 10:00';
+  const label = slot(page, at).locator('span');
+  const labelTop = () => label.evaluate((el) => el.getBoundingClientRect().top);
+  const labelIsInView = async () => {
+    const { rowBottom } = (await tops(page, 'miércoles'))!;
+    const box = await label.boundingBox();
+    return box!.y >= rowBottom - 1 && box!.y + box!.height <= 500;
+  };
+  await slot(page, '2099-03-05 10:00').focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(slot(page, at)).toBeFocused();
+  await expect
+    .poll(async () => {
+      const t = (await tops(page, 'miércoles'))!;
+      return Math.abs(t.bandTop - t.rowBottom);
+    })
+    .toBeLessThanOrEqual(1);
+  expect(await labelIsInView()).toBe(true);
+  /** The band goes behind the heads, and Tab brings its label back. */
+  const { rowBottom } = (await tops(page, 'miércoles'))!;
+  const height = await slot(page, at).evaluate(
+    (el) => el.getBoundingClientRect().height,
+  );
+  const by =
+    (await slot(page, at).evaluate((el) => el.getBoundingClientRect().top)) -
+    rowBottom +
+    height -
+    2;
+  await page.locator('main').evaluate((main, by) => (main.scrollTop += by), by);
+  expect(await labelTop()).toBeLessThan(rowBottom);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(slot(page, at)).toBeFocused();
+  await expect.poll(labelIsInView).toBe(true);
+});
+
+test('with no teacher price there are no slots, and the empty text does not offer one', async ({
+  page,
+}) => {
+  await answer(page, 'rates.hourRates', []);
+  await page.goto(emptyWeek);
+  await expect(page.locator('[data-reason]')).toBeVisible();
+  await expect(page.getByRole('region', { name: /de abril, / })).toHaveCount(7);
+  await expect(page.locator('[data-at]')).toHaveCount(0);
+  const text = page.getByText('No hay clases del 6 al 12 de abril.');
+  await expect(text).toBeVisible();
+  await expect(text).not.toContainText('Elegí un hueco');
+});
+
+test('the label of a slot is in view when its band is higher than the room under the heads', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await showRows(page, [
+    ...weekRows(),
+    ...Array.from({ length: 8 }, () =>
+      makeRow(instant('2099-03-06', '10:00'), '1.00', [noDebt]),
+    ),
+  ]);
+  await page.goto('/clases?vista=horario');
+  await expectOpenAt(page);
+  const at = '2099-03-06 10:00';
+  await slot(page, '2099-03-05 10:00').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(slot(page, at)).toBeFocused();
+  const { rowBottom } = (await tops(page, 'viernes'))!;
+  const room = 500 - rowBottom;
+  expect(
+    await slot(page, at).evaluate((el) => el.getBoundingClientRect().height),
+  ).toBeGreaterThan(room);
+  await expect
+    .poll(async () => {
+      const box = await slot(page, at).locator('span').boundingBox();
+      return box!.y >= rowBottom - 1 && box!.y + box!.height <= 501;
+    })
+    .toBe(true);
+});
+
+test('a window that gets narrow keeps one tab stop, on the hour of the slot', async ({
+  page,
+}) => {
+  await showRows(page, thursday());
+  await page.goto('/clases?vista=horario');
+  await slot(page, '2099-03-05 08:30').focus();
+  await expect(slot(page, '2099-03-05 08:30')).toHaveAttribute('tabindex', '0');
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect(page.locator('[data-at][tabindex="0"]')).toHaveCount(1);
+  await expect(slot(page, '2099-03-05 08:00')).toHaveAttribute('tabindex', '0');
+});
+
+test('a slot is an hour at 1280 px when the axis has more than 18 hours', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await showRows(page, [
+    makeRow(instant('2099-03-05', '00:30'), '1.00', [noDebt]),
+  ]);
+  await page.goto('/clases?vista=horario');
+  await expect(page.locator('[data-at]')).toHaveCount(7 * 22);
 });
