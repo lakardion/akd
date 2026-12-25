@@ -93,9 +93,12 @@ export function PersonPicker({
   search,
   value,
   onChange,
+  onAbandon,
 }: PickerProps & {
   value: Person | null;
   onChange: (person: Person | null) => void;
+  /** The typed text went away with no person chosen. Escape does not count. */
+  onAbandon?: () => void;
 }) {
   const found = useSearch(search);
   /** The person that the typed text replaces. Escape brings them back. */
@@ -117,8 +120,11 @@ export function PersonPicker({
           onOpenChange={(open, details) => {
             found.onOpenChange(open);
             if (open) return;
-            if (details.reason === 'escape-key' && replaced.current)
-              onChange(replaced.current);
+            /** A value means that "Back" brought another person in while somebody typed. */
+            if (replaced.current && !value) {
+              if (details.reason === 'escape-key') onChange(replaced.current);
+              else if (details.reason !== 'item-press') onAbandon?.();
+            }
             replaced.current = null;
           }}
         >

@@ -83,7 +83,7 @@ const payClass = (page: Page, teacherId: string, id: string) =>
 
 /** Opens the detail from the row. */
 const openDetail = async (page: Page, teacher: Person) => {
-  await page.goto('/clases');
+  await page.goto(`/clases?profesor=${teacher.id}`);
   await page
     .getByRole('row')
     .filter({ hasText: fullName(teacher) })
@@ -526,7 +526,7 @@ test('"Eliminar" names the class and its debt, deletes it and keeps the focus on
     page.getByText(`Eliminaste la clase de ${subject}.`),
   ).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page).toHaveURL(/\/clases$/);
+  await expect(page).toHaveURL(new RegExp(`/clases\\?profesor=${teacher.id}$`));
   expect(await classesOf(page, teacher.id)).toEqual([]);
   expect(asked).toEqual([]);
   await page.waitForTimeout(600);
