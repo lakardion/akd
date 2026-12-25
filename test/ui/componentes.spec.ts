@@ -19,6 +19,9 @@ for (const colorScheme of themes)
       test('the closed parts pass axe', async ({ page }) => {
         await page.goto('/componentes');
         await expect(page.locator('h1')).toHaveText('Componentes');
+        await expect(
+          page.getByRole('heading', { name: 'Historial' }),
+        ).toBeVisible();
         await expectAccessible(page);
       });
 

@@ -138,7 +138,10 @@ function StudentHistory({ student }: { student: StudentRow }) {
           key={undoing.id}
           payment={undoing}
           student={student}
-          onClose={() => setUndoing(undefined)}
+          /** A dialog that fades out can end after a newer one opened, so it clears only its own. */
+          onClose={() =>
+            setUndoing((now) => (now === undoing ? undefined : now))
+          }
         />
       )}
     </>

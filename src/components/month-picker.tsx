@@ -38,7 +38,16 @@ export const MonthPicker = ({
       <ChevronRight aria-hidden />
     </Button>
     {value !== thisMonth() && (
-      <Button variant="link" onClick={() => onChange(thisMonth())}>
+      <Button
+        variant="link"
+        onClick={(event) => {
+          /** This button goes away, so the focus moves first. */
+          event.currentTarget.parentElement
+            ?.querySelector('button')
+            ?.focus({ preventScroll: true });
+          onChange(thisMonth());
+        }}
+      >
         Este mes
       </Button>
     )}
