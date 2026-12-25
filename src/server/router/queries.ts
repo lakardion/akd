@@ -8,6 +8,7 @@ import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { z } from 'zod';
 import type { Database } from '../db/schema.ts';
 import { words } from '../../format.ts';
+import type { month } from '../../month.ts';
 
 export const PAGE_SIZE = 15;
 
@@ -29,9 +30,6 @@ export async function readPage<DB, TB extends keyof DB, O>(
     nextCursor: rows.length > PAGE_SIZE ? page + 1 : null,
   };
 }
-
-/** A month as `yyyy-MM`. */
-export const month = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/);
 
 const zone = sql.lit('America/Argentina/Buenos_Aires');
 

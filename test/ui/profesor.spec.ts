@@ -1,7 +1,19 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Teacher } from '../../src/components/teacher-actions.tsx';
-import { day, fullName, money, times } from '../../src/format.ts';
-import { answer, makeTeacher, post, read } from './api.ts';
+import {
+  addMonths,
+  day,
+  fullName,
+  hoursText,
+  isoDay,
+  methodLabels,
+  money,
+  moneyText,
+  monthName,
+  thisMonth,
+  times,
+} from '../../src/format.ts';
+import { answer, makeStudent, makeTeacher, post, read } from './api.ts';
 import {
   expectAccessible,
   expectNoSidewaysScroll,
@@ -223,8 +235,320 @@ test('a failed refresh keeps the amount with the error above it', async ({
   await expect(account.getByRole('alert')).toHaveCount(0);
 });
 
+const history = (page: Page) => page.locator('#historial');
+const rowsOf = (page: Page) =>
+  history(page)
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell') });
+
+type Entry = {
+  id: string;
+  type: 'payment' | 'class';
+  date: string;
+  hours?: string;
+  total?: string;
+  value?: string;
+  paymentMethod?: keyof typeof methodLabels;
+  classCount?: number;
+  isGiven?: boolean;
+  isPaid?: boolean;
+  students?: { name: string; lastName: string }[];
+};
+const isComing = (e: Entry) => e.type === 'class' && !e.isGiven;
+/** The order of the rows: the coming classes first, then the rest, each newest first. */
+const ordered = (rows: Entry[]) => [
+  ...rows.filter(isComing),
+  ...rows.filter((e) => !isComing(e)),
+];
+const historyOf = (page: Page, teacherId: string, month: string) =>
+  read(page, 'teachers.history', { teacherId, month }) as Promise<Entry[]>;
+/** The first teacher and month of the last 3 whose history fits. */
+const monthWith = async (page: Page, fits: (rows: Entry[]) => boolean) => {
+  for (const teacher of await list(page))
+    for (const back of [0, 1, 2]) {
+      const month = addMonths(thisMonth(), -back);
+      const entries = await historyOf(page, teacher.id, month);
+      if (fits(entries)) return { teacher, month, entries };
+    }
+  throw new Error('No month fits');
+};
+const withBoth = (rows: Entry[]) =>
+  rows.some((e) => e.type === 'payment') &&
+  rows.some((e) => e.type === 'class');
+const sumOf = (rows: Entry[], type: Entry['type']) =>
+  rows
+    .filter((e) => e.type === type)
+    .reduce((n, e) => n + cents(type === 'class' ? e.total! : e.value!), 0);
+
+test('a month shows its entries in order, with the totals of the API', async ({
+  page,
+}) => {
+  const { teacher, month, entries } = await monthWith(page, withBoth);
+  await page.goto(`/profesores/${teacher.id}?mes=${month}`);
+  const rows = rowsOf(page);
+  await expect(rows).toHaveCount(entries.length + 1);
+  await expect(history(page).getByRole('columnheader')).toHaveText([
+    'Fecha',
+    'Detalle',
+    'Ganó',
+    'Se le pagó',
+  ]);
+  for (const [i, e] of ordered(entries).entries()) {
+    const cells = rows.nth(i).getByRole('cell');
+    const exact = (cell: number, text: string) =>
+      expect(cells.nth(cell).getByText(text, { exact: true })).toBeVisible();
+    await expect(cells.nth(0)).toHaveText(day(new Date(e.date)));
+    if (e.type === 'payment') {
+      await expect(cells.nth(1).getByRole('strong')).toHaveText('Pago');
+      await expect(cells.nth(1)).toContainText(
+        `${methodLabels[e.paymentMethod!]} · ${e.classCount} ${e.classCount === 1 ? 'clase' : 'clases'}`,
+      );
+      await expect(
+        cells.nth(1).getByRole('button', { name: /^Deshacer el pago/ }),
+      ).toBeVisible();
+      await expect(cells.nth(2)).toBeEmpty();
+      await exact(3, money(e.value!));
+    } else {
+      const date = new Date(e.date);
+      await expect(cells.nth(1)).toContainText(
+        `${e.students!.length ? e.students!.map(fullName).join(', ') : 'Clase sin alumnos'}${times(date, e.hours!)} · ${hoursText(e.hours!)}`,
+      );
+      await exact(2, money(e.total!));
+      await expect(cells.nth(3)).toBeEmpty();
+    }
+  }
+  const total = rows.last();
+  await expect(total.getByRole('rowheader')).toHaveText('Total del mes');
+  await expect(total.getByRole('cell')).toHaveText([
+    '',
+    `Ganó ${money(sumOf(entries, 'class') / 100)}`,
+    `Se le pagó ${money(sumOf(entries, 'payment') / 100)}`,
+  ]);
+});
+
+test('a class shows if it is paid only when it has students, under its group', async ({
+  page,
+}) => {
+  const student = { id: 's', name: 'Ana', lastName: 'Paz' };
+  const lesson = { type: 'class', hours: '1.00', total: '1000.00' } as const;
+  const entries = [
+    {
+      ...lesson,
+      id: 'a',
+      date: '2099-01-15T22:00:00.000Z',
+      isGiven: false,
+      isPaid: true,
+      students: [student],
+    },
+    {
+      ...lesson,
+      id: 'b',
+      date: '2099-01-14T22:00:00.000Z',
+      isGiven: false,
+      isPaid: false,
+      students: [student],
+    },
+    {
+      ...lesson,
+      id: 'c',
+      date: '2020-01-10T22:00:00.000Z',
+      isGiven: true,
+      isPaid: false,
+      students: [student],
+    },
+    {
+      ...lesson,
+      id: 'd',
+      date: '2020-01-09T22:00:00.000Z',
+      total: '0.00',
+      isGiven: true,
+      isPaid: false,
+      students: [],
+    },
+  ];
+  await answer(
+    page,
+    'teachers.history',
+    entries,
+    entries.map((_, i) => `${i}.date`),
+  );
+  await page.goto(`/profesores/${(await list(page))[0]!.id}`);
+  const groups = history(page).locator('tbody');
+  await expect(groups.getByRole('rowheader')).toHaveText([
+    'Clases futuras',
+    'Hasta hoy',
+  ]);
+  const rowsIn = (group: number) =>
+    groups
+      .nth(group)
+      .getByRole('row')
+      .filter({ has: page.getByRole('cell') });
+  await expect(rowsIn(0)).toHaveCount(2);
+  await expect(rowsIn(0).nth(0)).toContainText('Pagada');
+  await expect(rowsIn(0).nth(0)).not.toContainText('Sin pagar');
+  await expect(rowsIn(0).nth(0).getByRole('strong')).toHaveCount(0);
+  await expect(rowsIn(0).nth(1).getByRole('strong')).toHaveText('Sin pagar');
+  await expect(rowsIn(1)).toHaveCount(2);
+  await expect(rowsIn(1).nth(0).getByRole('strong')).toHaveText('Sin pagar');
+  const empty = rowsIn(1).nth(1);
+  await expect(empty).toContainText('Clase sin alumnos');
+  await expect(empty).toContainText(money(0));
+  await expect(empty).not.toContainText('Sin pagar');
+  await expect(empty).not.toContainText('Pagada');
+});
+
+test('a month has its own address, "Back" returns, and a month button keeps its place on a phone', async ({
+  page,
+}) => {
+  const { id } = await makeTeacher(page);
+  const status = history(page)
+    .getByRole('group', { name: 'Mes' })
+    .getByRole('status');
+  const previous = addMonths(thisMonth(), -1);
+  await page.goto(`/profesores/${id}`);
+  await expect(
+    history(page).getByText(`No hay movimientos en ${monthName(thisMonth())}.`),
+  ).toBeVisible();
+  await history(page).getByRole('button', { name: 'Mes anterior' }).click();
+  await expect(status).toHaveText(monthName(previous));
+  expect(new URL(page.url()).searchParams.get('mes')).toBe(previous);
+  await page.goBack();
+  await expect(status).toHaveText(monthName(thisMonth()));
+  expect(new URL(page.url()).search).toBe('');
+  await page.goto(`/profesores/${id}?mes=2026-13`);
+  await expect(status).toHaveText(monthName(thisMonth()));
+  await history(page).getByRole('button', { name: 'Mes anterior' }).click();
+  await expect(status).toHaveText(monthName(previous));
+  await history(page).getByRole('button', { name: 'Este mes' }).click();
+  await expect(status).toHaveText(monthName(thisMonth()));
+  expect(new URL(page.url()).search).toBe('');
+
+  const coming = (await list(page)).find((t) => t.comingClasses > 0)!;
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto(`/profesores/${coming.id}`);
+  await expect(nextRegion(page).getByRole('listitem').first()).toBeVisible();
+  await expect(history(page).getByText('Cargando')).toHaveCount(0);
+  await nextRegion(page).getByRole('link', { name: 'Ir al historial' }).click();
+  const button = history(page).getByRole('button', { name: 'Mes anterior' });
+  const before = (await button.boundingBox())!.y;
+  await button.click();
+  await expect(status).toHaveText(monthName(previous));
+  expect((await button.boundingBox())!.y).toBe(before);
+});
+
+test('undoing a payment brings its classes back to "Por pagar"', async ({
+  page,
+}) => {
+  const teacher = await makeTeacher(page);
+  const student = await makeStudent(page);
+  const rates = async (type: string) =>
+    (await read(page, 'rates.hourRates', { type })).find(
+      (row: { rate: string }) => Number(row.rate) > 0,
+    );
+  const date = new Date(Date.now() - 2 * 3_600_000);
+  const created = await post(
+    page,
+    'classSessions.create',
+    {
+      date: date.toISOString(),
+      hours: '1',
+      teacherId: teacher.id,
+      teacherRateId: (await rates('TEACHER')).id,
+      students: [{ studentId: student.id, rate: '1000.00' }],
+    },
+    ['date'],
+  );
+  const { id: classId } = (await created.json()).result.data.json;
+  await post(
+    page,
+    'teacherPayments.create',
+    {
+      teacherId: teacher.id,
+      classSessionIds: [classId],
+      date: date.toISOString(),
+      paymentMethod: 'TRANSFER',
+    },
+    ['date'],
+  );
+  const month = isoDay(date).slice(0, 7);
+  const entries = await historyOf(page, teacher.id, month);
+  const payment = entries.find((e) => e.type === 'payment')!;
+  const lesson = entries.find((e) => e.type === 'class')!;
+  await page.goto(`/profesores/${teacher.id}?mes=${month}`);
+  const rows = rowsOf(page);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: 'Pago' }).first()).toContainText(
+    '1 clase',
+  );
+  await history(page)
+    .getByRole('button', {
+      name: `Deshacer el pago de ${moneyText(payment.value!)} del ${day(date)}`,
+    })
+    .click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText(moneyText(payment.value!));
+  await expect(dialog).toContainText(fullName(teacher));
+  await expect(dialog).toContainText(day(date));
+  await expect(dialog).toContainText('Su clase');
+  await expectAccessible(page, '[role=alertdialog]');
+  await expectNoSidewaysScroll(page);
+  await dialog.getByRole('button', { name: 'Deshacer pago' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('Sin pagar');
+  await expect(paneOf(page).locator('dd').nth(0)).toHaveText(
+    money(lesson.total!),
+  );
+  await expect(page.locator('#historial:focus-within')).toHaveCount(1);
+});
+
+test('on a phone two long totals take two lines', async ({ page }) => {
+  const big = '98765432.10';
+  const entries = [
+    {
+      type: 'class',
+      id: 'a',
+      date: '2020-01-10T22:00:00.000Z',
+      hours: '1.00',
+      total: big,
+      isGiven: true,
+      isPaid: false,
+      students: [{ id: 's', name: 'Ana', lastName: 'Paz' }],
+    },
+    {
+      type: 'payment',
+      id: 'b',
+      date: '2020-01-12T15:00:00.000Z',
+      value: big,
+      paymentMethod: 'CASH',
+      classCount: 3,
+    },
+  ];
+  await answer(page, 'teachers.history', entries, ['0.date', '1.date']);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(`/profesores/${(await list(page))[0]!.id}`);
+  const rows = rowsOf(page);
+  await expect(rows).toHaveCount(3);
+  await history(page)
+    .getByRole('button', { name: /^Deshacer el pago/ })
+    .click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText(
+    `Sus ${entries[1]!.classCount} clases se vuelven a deber y se pueden cambiar.`,
+  );
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toBeHidden();
+  const sums = await rows.last().getByRole('cell').all();
+  expect(sums).toHaveLength(2);
+  const ys = await Promise.all(
+    sums.map(async (c) => (await c.boundingBox())!.y),
+  );
+  expect(new Set(ys).size).toBe(2);
+  await expectNoSidewaysScroll(page);
+});
+
 for (const colorScheme of themes)
-  test(`the pane passes axe and fits 320 px, ${colorScheme}`, async ({
+  test(`the page passes axe and fits 320 px, ${colorScheme}`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
@@ -236,24 +560,31 @@ for (const colorScheme of themes)
     const { id } = (await created.json()).result.data.json;
     const inactive = await makeTeacher(page);
     await post(page, 'teachers.active', { id: inactive.id, isActive: false });
+    const paid = await monthWith(page, withBoth);
     for (const size of [
       { width: 1440, height: 900 },
       { width: 320, height: 700 },
     ]) {
       await page.setViewportSize(size);
-      for (const [teacher, label] of [
+      for (const [path, label, rows] of [
         [withClasses.id, fullName(withClasses)],
         [id, fullName(long)],
         [inactive.id, inactive.label],
+        [
+          `${paid.teacher.id}?mes=${paid.month}`,
+          fullName(paid.teacher),
+          paid.entries.length + 1,
+        ],
       ] as const) {
-        await page.goto(`/profesores/${teacher}`);
+        await page.goto(`/profesores/${path}`);
         await expect(
           paneOf(page).getByRole('heading', { level: 1 }),
         ).toHaveText(label);
         await expect(
           page.getByRole('status').filter({ hasText: 'Cargando' }),
         ).toHaveCount(0);
-        await expectAccessible(page, '[data-slot=person-pane]');
+        if (rows) await expect(rowsOf(page)).toHaveCount(rows);
+        await expectAccessible(page);
         await expectNoSidewaysScroll(page);
       }
     }

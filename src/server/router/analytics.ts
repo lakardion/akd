@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import { z } from 'zod';
-import { inMonth, month } from './queries.ts';
+import { month } from '../../month.ts';
+import { inMonth } from './queries.ts';
 import { procedure, router } from './trpc.ts';
 
 export const analyticsRouter = router({

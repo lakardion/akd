@@ -1,12 +1,12 @@
 import { sql, type Kysely, type Updateable } from 'kysely';
 import { z } from 'zod';
 import type { Database, StudentTable } from '../db/schema.ts';
+import { month } from '../../month.ts';
 import { lockStudents, refuse } from '../ledger.ts';
 import {
   cursor,
   inMonth,
   isGiven,
-  month,
   nameContains,
   plain,
   readPage,

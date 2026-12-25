@@ -389,8 +389,14 @@ async function seed() {
     assert.ok(Number(saved.balance) >= 0);
   }
   for (const teacher of teachers) {
-    const { amountOwed } = await api.teachers.single({ id: teacher.id });
-    assert.equal(inCents(amountOwed), inCents(teacher.owed), 'amountOwed');
+    const { givenAmount, comingAmount } = await api.teachers.single({
+      id: teacher.id,
+    });
+    assert.equal(
+      inCents(givenAmount) + inCents(comingAmount),
+      inCents(teacher.owed),
+      'owed',
+    );
   }
 
   const counts: Record<string, number> = {};

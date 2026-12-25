@@ -1,22 +1,19 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
-import { format } from 'date-fns';
-import { Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
+import { monthSearch } from '../../month.ts';
 import { AddClass } from '../../components/add-class.tsx';
-import { IconButton } from '../../components/button.tsx';
-import { ConfirmForm } from '../../components/confirm-form.tsx';
-import { ValidationError } from '../../components/form/validation-error.tsx';
-import { Modal } from '../../components/modal.tsx';
-import { MonthPicker } from '../../components/month-picker.tsx';
+import {
+  MonthHistory,
+  type HistoryRow,
+} from '../../components/month-history.tsx';
 import {
   PersonMissing,
   PersonPagePending,
 } from '../../components/person-page-states.tsx';
 import { NextClasses, PersonPage } from '../../components/person-page.tsx';
-import { Spinner } from '../../components/spinner.tsx';
 import { ErrorState } from '../../components/states.tsx';
 import {
   DeleteTeacher,
@@ -26,106 +23,110 @@ import {
   type TeacherDialog,
 } from '../../components/teacher-actions.tsx';
 import { AddTeacherPayment } from '../../components/teacher-payments.tsx';
+import {
+  UndoButton,
+  UndoTeacherPayment,
+} from '../../components/undo-payment.tsx';
 import { Money } from '../../components/values.tsx';
-import { fullName, methodLabels } from '../../format.ts';
+import {
+  day,
+  fullName,
+  hoursText,
+  methodLabels,
+  moneyText,
+  thisMonth,
+  times,
+} from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
 import { errorText, isRefusal, queryClient, trpc } from '../../trpc.ts';
 
-type HistoryEntry =
-  inferRouterOutputs<AppRouter>['teachers']['history'][number];
+type Payment = Extract<
+  inferRouterOutputs<AppRouter>['teachers']['history'][number],
+  { type: 'payment' }
+>;
 
-type Payment = Extract<HistoryEntry, { type: 'payment' }>;
-
-const paymentText = ({ value, date }: Payment) =>
-  `el pago de $ ${value} del ${format(date, 'dd/MM/yyyy')}`;
-
-function UndoPayment({
-  payment,
-  onClose,
-}: {
-  payment: Payment;
-  onClose: () => void;
-}) {
-  const undo = useMutation(trpc.teacherPayments.undo.mutationOptions());
-  return (
-    <ConfirmForm
-      body={`Se borra ${paymentText(payment)}. Sus clases se vuelven a deber y se pueden cambiar.`}
-      onConfirm={() => undo.mutate({ id: payment.id }, { onSuccess: onClose })}
-      onCancel={onClose}
-      error={errorText(undo.error)}
-      isConfirming={undo.isPending}
-    />
-  );
-}
-
-function HistoryRow({
-  entry,
-  onUndo,
-}: {
-  entry: HistoryEntry;
-  onUndo: (payment: Payment) => void;
-}) {
-  const isPayment = entry.type === 'payment';
-  return (
-    <li
-      className={`flex items-center justify-between gap-3 rounded-lg px-6 py-2 ${isPayment ? 'flex-wrap bg-teal-100/50' : 'bg-primary-100/50'}`}
-    >
-      <div>
-        <h3 className="font-bold">{isPayment ? 'Pago' : 'Clase'}</h3>
-        <p>
-          {format(entry.date, isPayment ? 'dd/MM/yyyy' : 'dd/MM/yyyy HH:mm')}
-        </p>
-      </div>
-      <p className="text-center">
-        {isPayment
-          ? methodLabels[entry.paymentMethod]
-          : entry.students
-              .map((student) => `${student.lastName} ${student.name}`)
-              .join(', ') || 'Sin alumnos'}
-      </p>
-      <div className="ml-auto flex shrink-0 items-center gap-3">
-        <p className="text-xl">
-          {isPayment ? `$ ${entry.value}` : `${entry.hours} h`}
-        </p>
-        {isPayment && (
-          <IconButton
-            label={`Deshacer ${paymentText(entry)}`}
-            onClick={() => onUndo(entry)}
-          >
-            <Undo2 size={20} />
-          </IconButton>
-        )}
-      </div>
-    </li>
-  );
-}
-
-function History({ teacherId }: { teacherId: string }) {
-  const [month, setMonth] = useState(() => format(new Date(), 'yyyy-MM'));
+function TeacherHistory({ teacher }: { teacher: Teacher }) {
+  const { mes: month = thisMonth() } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const [undoing, setUndoing] = useState<Payment>();
-  const close = () => setUndoing(undefined);
-  const { data, error, isPending } = useQuery(
-    trpc.teachers.history.queryOptions({ teacherId, month }),
+  const { data, error, isFetching, refetch } = useQuery(
+    trpc.teachers.history.queryOptions({ teacherId: teacher.id, month }),
   );
+  const sum = (type: 'class' | 'payment') =>
+    data?.reduce(
+      (all, e) =>
+        all +
+        (e.type === type ? Number(e.type === 'class' ? e.total : e.value) : 0),
+      0,
+    );
   return (
-    <div className="flex flex-col items-center gap-3 p-4 lg:p-6">
-      <MonthPicker value={month} onChange={setMonth} />
-      {isPending && <Spinner />}
-      <ValidationError message={errorText(error)} />
-      {data?.length === 0 && (
-        <p className="italic">No hay registros para este mes</p>
-      )}
-      <ul className="flex w-full flex-col gap-3">
-        {data?.map((entry) => (
-          <HistoryRow key={entry.id} entry={entry} onUndo={setUndoing} />
-        ))}
-      </ul>
+    <>
+      <MonthHistory
+        month={month}
+        onMonth={(next) =>
+          void navigate({
+            search: { mes: next === thisMonth() ? undefined : next },
+            resetScroll: false,
+          })
+        }
+        error={error ? errorText(error) : undefined}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        left={{ label: 'Ganó', total: <Money value={sum('class')} /> }}
+        right={{ label: 'Se le pagó', total: <Money value={sum('payment')} /> }}
+        rows={data?.map((entry): HistoryRow => {
+          if (entry.type === 'payment')
+            return {
+              id: entry.id,
+              date: entry.date,
+              isComing: false,
+              title: <strong>Pago</strong>,
+              detail: `${methodLabels[entry.paymentMethod]} · ${entry.classCount === 1 ? '1 clase' : `${entry.classCount} clases`}`,
+              right: (
+                <b>
+                  <Money value={entry.value} />
+                </b>
+              ),
+              action: (
+                <UndoButton
+                  label={`Deshacer el pago de ${moneyText(entry.value)} del ${day(entry.date)}`}
+                  onClick={() => setUndoing(entry)}
+                />
+              ),
+            };
+          return {
+            id: entry.id,
+            date: entry.date,
+            isComing: !entry.isGiven,
+            title: entry.students.length
+              ? entry.students.map(fullName).join(', ')
+              : 'Clase sin alumnos',
+            detail: `${times(entry.date, entry.hours)} · ${hoursText(entry.hours)}`,
+            left: (
+              <>
+                <Money value={entry.total} />
+                {!!entry.students.length && (
+                  <span className="block text-sm text-muted-foreground">
+                    {entry.isPaid ? 'Pagada' : <strong>Sin pagar</strong>}
+                  </span>
+                )}
+              </>
+            ),
+          };
+        })}
+      />
       {undoing && (
-        <Modal title="¿Deshacer pago?" onClose={close}>
-          <UndoPayment payment={undoing} onClose={close} />
-        </Modal>
+        <UndoTeacherPayment
+          key={undoing.id}
+          payment={undoing}
+          teacher={teacher}
+          /** A dialog that fades out can end after a newer one opened, so it clears only its own. */
+          onClose={() =>
+            setUndoing((now) => (now === undoing ? undefined : now))
+          }
+        />
       )}
-    </div>
+    </>
   );
 }
 
@@ -217,7 +218,7 @@ function TeacherPageContent({ id }: { id: string }) {
           </>
         }
         details={<NextClasses person={{ teacherId: teacher.id }} />}
-        history={<History teacherId={teacher.id} />}
+        history={<TeacherHistory teacher={teacher} />}
       />
       {open === 'edit' && (
         <TeacherSheet teacher={teacher} onClose={close('edit')} />
@@ -248,5 +249,6 @@ function TeacherPage() {
 }
 
 export const Route = createFileRoute('/profesores/$id')({
+  validateSearch: monthSearch,
   component: TeacherPage,
 });

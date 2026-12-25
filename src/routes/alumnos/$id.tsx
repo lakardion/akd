@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
-import { Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
+import { monthSearch } from '../../month.ts';
 import { AddClass } from '../../components/add-class.tsx';
 import {
   ChargeSheet,
@@ -29,7 +29,7 @@ import {
 } from '../../components/student-actions.tsx';
 import { DebtMark, Hours, Money } from '../../components/values.tsx';
 import { Button } from '../../components/ui/button.tsx';
-import { UndoPayment } from '../../components/undo-payment.tsx';
+import { UndoButton, UndoPayment } from '../../components/undo-payment.tsx';
 import {
   day,
   fullName,
@@ -93,16 +93,10 @@ function StudentHistory({ student }: { student: StudentRow }) {
                 </>
               ),
               action: (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-1.5"
-                  aria-label={`Deshacer el cobro de ${moneyText(entry.value)} del ${day(entry.date)}`}
+                <UndoButton
+                  label={`Deshacer el cobro de ${moneyText(entry.value)} del ${day(entry.date)}`}
                   onClick={() => setUndoing(entry)}
-                >
-                  <Undo2 aria-hidden />
-                  Deshacer
-                </Button>
+                />
               ),
             };
           const owed = Number(entry.debtHours) > 0;
@@ -336,12 +330,6 @@ function StudentPage() {
 }
 
 export const Route = createFileRoute('/alumnos/$id')({
-  validateSearch: z.object({
-    mes: z
-      .string()
-      .regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/)
-      .optional()
-      .catch(undefined),
-  }),
+  validateSearch: monthSearch,
   component: StudentPage,
 });
