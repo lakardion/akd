@@ -11,9 +11,10 @@ import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { Modal } from '../../components/modal.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
+import { PageHeader } from '../../components/page-header.tsx';
 import { Spinner } from '../../components/spinner.tsx';
 import { AddPayment } from '../../components/student-payments.tsx';
-import { methodLabels } from '../../format.ts';
+import { fullName, methodLabels } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
 import { studentStatus } from '../../student-status.ts';
 import { errorText, trpc } from '../../trpc.ts';
@@ -126,15 +127,18 @@ function Student({ id }: { id: string }) {
   const { data: student, error } = useQuery(
     trpc.students.single.queryOptions({ id }, { gcTime: 0 }),
   );
-  if (!student && error) return <ValidationError message={errorText(error)} />;
-  if (!student) return <Spinner />;
+  if (!student)
+    return (
+      <>
+        <PageHeader title="Alumno" />
+        {error ? <ValidationError message={errorText(error)} /> : <Spinner />}
+      </>
+    );
   const status = studentStatus(student);
   return (
     <>
-      <header className="flex flex-col items-center gap-1">
-        <h1 className="text-center text-3xl">
-          {student.lastName} {student.name}
-        </h1>
+      <PageHeader title={fullName(student)} />
+      <div className="flex flex-col items-center gap-1">
         <ValidationError message={errorText(error)} />
         <p className="flex items-center gap-2">
           <span className={`size-3 rounded-full ${status.color}`} />
@@ -146,7 +150,7 @@ function Student({ id }: { id: string }) {
             Deuda: {student.debtHours} h ($ {student.debtAmount})
           </p>
         )}
-      </header>
+      </div>
       <AddPayment student={student} />
       <AddClass student={student} disabled={!student.isActive} />
       <History studentId={id} />
@@ -157,12 +161,15 @@ function Student({ id }: { id: string }) {
 function StudentPage() {
   const { id } = Route.useParams();
   return (
-    <section className="flex w-full max-w-2xl flex-col gap-3 overflow-auto p-4">
+    <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
       {/** The server answers an id that is not a UUID with JSON, not with a text. */}
       {z.uuid().safeParse(id).success ? (
         <Student key={id} id={id} />
       ) : (
-        <ValidationError message="El alumno no existe." />
+        <>
+          <PageHeader title="Alumno" />
+          <ValidationError message="El alumno no existe." />
+        </>
       )}
     </section>
   );

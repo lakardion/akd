@@ -9,6 +9,7 @@ import { ClassForm } from '../components/class-form.tsx';
 import { ConfirmForm } from '../components/confirm-form.tsx';
 import { ValidationError } from '../components/form/validation-error.tsx';
 import { Modal } from '../components/modal.tsx';
+import { PageHeader } from '../components/page-header.tsx';
 import { Spinner } from '../components/spinner.tsx';
 import { errorText, trpc } from '../trpc.ts';
 
@@ -56,6 +57,7 @@ function Classes() {
 
   return (
     <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
+      <PageHeader title="Clases" />
       <AddClass />
       <div className="flex grow flex-col items-center gap-3 overflow-auto">
         {list.isPending && <Spinner />}

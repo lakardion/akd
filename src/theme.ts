@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 export type Theme = 'system' | 'light' | 'dark';
 
 export function getTheme(): Theme {
@@ -11,3 +13,11 @@ export function setTheme(theme: Theme) {
   else localStorage.setItem('theme', theme);
   dispatchEvent(new Event('storage'));
 }
+
+const subscribe = (listener: () => void) => {
+  addEventListener('storage', listener);
+  return () => removeEventListener('storage', listener);
+};
+
+/** The stored choice. It follows a change in another tab too. */
+export const useTheme = () => useSyncExternalStore(subscribe, getTheme);

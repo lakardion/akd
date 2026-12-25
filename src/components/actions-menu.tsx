@@ -32,11 +32,7 @@ export const ActionsMenu = ({
     >
       <EllipsisVertical aria-hidden />
     </DropdownMenuTrigger>
-    <DropdownMenuContent
-      align="end"
-      aria-label={label}
-      className="max-w-[min(20rem,calc(100vw-1rem))]"
-    >
+    <DropdownMenuContent align="end" aria-label={label}>
       {actions.map((action) => (
         <DropdownMenuItem
           key={action.label}

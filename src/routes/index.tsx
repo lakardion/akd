@@ -9,6 +9,7 @@ import type { inferRouterOutputs } from '@trpc/server';
 import { format } from 'date-fns';
 import type { ReactNode } from 'react';
 import { ValidationError } from '../components/form/validation-error.tsx';
+import { PageHeader } from '../components/page-header.tsx';
 import { Spinner } from '../components/spinner.tsx';
 import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
@@ -177,10 +178,13 @@ function RevenueCard() {
 
 function Dashboard() {
   return (
-    <div className="grid w-full auto-rows-min items-start gap-4 overflow-auto p-4 lg:grid-cols-3">
-      <DebtorsCard />
-      <UpcomingClassesCard />
-      <RevenueCard />
+    <div className="flex flex-col gap-4 p-4">
+      <PageHeader title="Hoy" />
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <DebtorsCard />
+        <UpcomingClassesCard />
+        <RevenueCard />
+      </div>
     </div>
   );
 }

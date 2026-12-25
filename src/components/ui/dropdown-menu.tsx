@@ -30,7 +30,7 @@ function DropdownMenuContent({
       side={side}
       sideOffset={sideOffset}
       className={cn(
-        'max-h-(--available-height) w-max min-w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg border border-input bg-popover py-1 text-popover-foreground shadow-float duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0',
+        'max-h-(--available-height) w-max max-w-[min(20rem,calc(100vw-1rem))] min-w-52 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg border border-input bg-popover py-1 text-popover-foreground shadow-float duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0',
         className,
       )}
       {...props}
@@ -55,7 +55,7 @@ function DropdownMenuLabel({
     <MenuPrimitive.MenuGroupLabel
       data-inset={inset}
       className={cn(
-        'px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7',
+        'px-4 py-2 text-sm font-medium text-muted-foreground data-inset:pl-7',
         className,
       )}
       {...props}
@@ -201,12 +201,12 @@ function DropdownMenuRadioItem({
     <MenuPrimitive.MenuRadioItem
       data-inset={inset}
       className={cn(
-        "relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-muted focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative flex min-h-11 cursor-pointer items-center gap-3 pr-10 pl-4 outline-hidden select-none focus:bg-muted focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 lg:min-h-10 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
     >
-      <span className="pointer-events-none absolute right-2 flex items-center justify-center">
+      <span className="pointer-events-none absolute right-4 flex items-center justify-center">
         <MenuPrimitive.MenuItemIndicator>
           <CheckIcon />
         </MenuPrimitive.MenuItemIndicator>

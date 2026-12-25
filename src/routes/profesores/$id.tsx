@@ -11,9 +11,10 @@ import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { Modal } from '../../components/modal.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
+import { PageHeader } from '../../components/page-header.tsx';
 import { Spinner } from '../../components/spinner.tsx';
 import { AddTeacherPayment } from '../../components/teacher-payments.tsx';
-import { methodLabels } from '../../format.ts';
+import { fullName, methodLabels } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
@@ -126,20 +127,23 @@ function Teacher({ id }: { id: string }) {
   const { data: teacher, error } = useQuery(
     trpc.teachers.single.queryOptions({ id }, { gcTime: 0 }),
   );
-  if (!teacher && error) return <ValidationError message={errorText(error)} />;
-  if (!teacher) return <Spinner />;
+  if (!teacher)
+    return (
+      <>
+        <PageHeader title="Profesor" />
+        {error ? <ValidationError message={errorText(error)} /> : <Spinner />}
+      </>
+    );
   return (
     <>
-      <header className="flex flex-col items-center gap-1">
-        <h1 className="text-center text-3xl">
-          {teacher.lastName} {teacher.name}
-        </h1>
+      <PageHeader title={fullName(teacher)} />
+      <div className="flex flex-col items-center gap-1">
         <ValidationError message={errorText(error)} />
         {!teacher.isActive && <p>El profesor está desactivado</p>}
         <p className={Number(teacher.amountOwed) > 0 ? 'text-red-500' : ''}>
           Se le debe: $ {teacher.amountOwed}
         </p>
-      </header>
+      </div>
       <AddTeacherPayment teacherId={id} />
       <AddClass teacher={teacher} disabled={!teacher.isActive} />
       <History teacherId={id} />
@@ -150,12 +154,15 @@ function Teacher({ id }: { id: string }) {
 function TeacherPage() {
   const { id } = Route.useParams();
   return (
-    <section className="flex w-full max-w-2xl flex-col gap-3 overflow-auto p-4">
+    <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
       {/** The server answers an id that is not a UUID with JSON, not with a text. */}
       {z.uuid().safeParse(id).success ? (
         <Teacher key={id} id={id} />
       ) : (
-        <ValidationError message="El profesor no existe." />
+        <>
+          <PageHeader title="Profesor" />
+          <ValidationError message="El profesor no existe." />
+        </>
       )}
     </section>
   );
