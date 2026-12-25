@@ -30,6 +30,10 @@ const monthLong = /* @__PURE__ */ new Intl.DateTimeFormat('es-AR', {
   timeZone: zone,
   month: 'long',
 });
+const weekdayLong = /* @__PURE__ */ new Intl.DateTimeFormat('es-AR', {
+  timeZone: zone,
+  weekday: 'long',
+});
 
 type Amount = string | number;
 const parts = (date: Date) =>
@@ -118,6 +122,8 @@ export const monthName = (month: string) => {
   const name = monthLong.format(date);
   return `${name} ${otherYear(parts(date).year!)}`.trim();
 };
+/** `jueves`, in Argentine time. */
+export const weekdayName = (date: Date) => weekdayLong.format(date);
 /** Moves a `yyyy-MM` by months, over the end of a year too. */
 export const addMonths = (month: string, by: number) => {
   const [year, index] = month.split('-').map(Number);

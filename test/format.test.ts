@@ -26,6 +26,13 @@ function inZones(
     });
 }
 
+inZones('weekdayName gives the day of Argentina', () => {
+  assert.equal(
+    format.weekdayName(new Date('2026-12-24T02:30:00Z')),
+    'miércoles',
+  );
+});
+
 inZones('money and hours use Argentine numbers', () => {
   assert.equal(format.money(0), `$${nbsp}0,00`);
   assert.equal(format.money('1000'), `$${nbsp}1.000,00`);
