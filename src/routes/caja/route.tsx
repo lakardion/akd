@@ -4,6 +4,7 @@ import { PageHeader } from '../../components/page-header.tsx';
 const tabs = [
   { to: '/caja/por-cobrar', label: 'Por cobrar' },
   { to: '/caja/por-pagar', label: 'Por pagar' },
+  { to: '/caja/movimientos', label: 'Movimientos' },
 ] as const;
 
 function Cash() {
@@ -17,7 +18,7 @@ function Cash() {
           <Link
             key={to}
             to={to}
-            className="-mb-px flex h-11 items-center rounded-t-lg border border-transparent px-3 font-semibold text-muted-foreground -outline-offset-2 hover:text-foreground aria-[current]:border-axis aria-[current]:border-b-background aria-[current]:font-bold aria-[current]:text-foreground sm:px-6"
+            className="-mb-px flex h-11 items-center rounded-t-lg border border-transparent px-2 font-semibold text-muted-foreground -outline-offset-2 hover:text-foreground aria-[current]:border-axis aria-[current]:border-b-background aria-[current]:font-bold aria-[current]:text-foreground max-sm:grow max-sm:justify-center sm:px-6"
           >
             {label}
           </Link>
