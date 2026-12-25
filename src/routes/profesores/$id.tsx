@@ -11,12 +11,25 @@ import { ConfirmForm } from '../../components/confirm-form.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { Modal } from '../../components/modal.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
-import { PageHeader } from '../../components/page-header.tsx';
+import {
+  PersonMissing,
+  PersonPagePending,
+} from '../../components/person-page-states.tsx';
+import { NextClasses, PersonPage } from '../../components/person-page.tsx';
 import { Spinner } from '../../components/spinner.tsx';
+import { ErrorState } from '../../components/states.tsx';
+import {
+  DeleteTeacher,
+  TeacherMenu,
+  TeacherSheet,
+  type Teacher,
+  type TeacherDialog,
+} from '../../components/teacher-actions.tsx';
 import { AddTeacherPayment } from '../../components/teacher-payments.tsx';
+import { Money } from '../../components/values.tsx';
 import { fullName, methodLabels } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
-import { errorText, trpc } from '../../trpc.ts';
+import { errorText, isRefusal, queryClient, trpc } from '../../trpc.ts';
 
 type HistoryEntry =
   inferRouterOutputs<AppRouter>['teachers']['history'][number];
@@ -95,10 +108,7 @@ function History({ teacherId }: { teacherId: string }) {
     trpc.teachers.history.queryOptions({ teacherId, month }),
   );
   return (
-    <section
-      aria-label="Historial"
-      className="flex flex-col items-center gap-3"
-    >
+    <div className="flex flex-col items-center gap-3 p-4 lg:p-6">
       <MonthPicker value={month} onChange={setMonth} />
       {isPending && <Spinner />}
       <ValidationError message={errorText(error)} />
@@ -115,60 +125,125 @@ function History({ teacherId }: { teacherId: string }) {
           <UndoPayment payment={undoing} onClose={close} />
         </Modal>
       )}
-    </section>
+    </div>
+  );
+}
+
+/** What is owed for the classes that are given, and below it what the coming classes will add. */
+function Account({ teacher }: { teacher: Teacher }) {
+  return (
+    <dl className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <dt className="font-bold">
+          Por pagar{' '}
+          <span className="block text-sm font-normal text-muted-foreground">
+            Clases dadas
+          </span>
+        </dt>
+        <dd className="ml-auto text-3xl font-extrabold">
+          <Money value={teacher.givenAmount} />
+        </dd>
+      </div>
+      <div className="flex flex-wrap justify-between gap-x-2 border-t pt-3 text-sm text-muted-foreground">
+        <dt>De clases futuras</dt>
+        <dd className="ml-auto">
+          <Money value={teacher.comingAmount} />
+        </dd>
+      </div>
+    </dl>
   );
 }
 
 /** With `gcTime` 0 the page never starts from the values of an older visit. */
-function Teacher({ id }: { id: string }) {
-  const { data: teacher, error } = useQuery(
-    trpc.teachers.single.queryOptions({ id }, { gcTime: 0 }),
+function TeacherPageContent({ id }: { id: string }) {
+  const [open, setOpen] = useState<TeacherDialog>();
+  const navigate = Route.useNavigate();
+  const close = (type: TeacherDialog) => () =>
+    setOpen((now) => (now === type ? undefined : now));
+  const {
+    data: teacher,
+    error,
+    isRefetching,
+    refetch,
+  } = useQuery(
+    trpc.teachers.single.queryOptions(
+      { id },
+      /** The refresh after a delete would ask for a teacher who is gone. */
+      { gcTime: 0, enabled: open !== 'delete' },
+    ),
   );
+  if (!teacher && isRefusal(error)) return <PersonMissing to="/profesores" />;
   if (!teacher)
     return (
-      <>
-        <PageHeader title="Profesor" />
-        {error ? <ValidationError message={errorText(error)} /> : <Spinner />}
-      </>
+      <PersonPagePending
+        to="/profesores"
+        error={error ? errorText(error) : undefined}
+        onRetry={() => void refetch()}
+      />
     );
   return (
     <>
-      <PageHeader title={fullName(teacher)} />
-      <div className="flex flex-col items-center gap-1">
-        <ValidationError message={errorText(error)} />
-        {!teacher.isActive && <p>El profesor está desactivado</p>}
-        <p className={Number(teacher.amountOwed) > 0 ? 'text-red-500' : ''}>
-          Se le debe: $ {teacher.amountOwed}
-        </p>
-      </div>
-      <AddTeacherPayment teacherId={id} />
-      <AddClass
-        teacher={teacher}
-        reason={
-          teacher.isActive
-            ? undefined
-            : 'Para agregar una clase, primero activá al profesor.'
+      <PersonPage
+        to="/profesores"
+        title={fullName(teacher)}
+        person={teacher}
+        menu={<TeacherMenu isPage teacher={teacher} onOpen={setOpen} />}
+        about={!teacher.isActive && <strong>Inactivo</strong>}
+        account={
+          <>
+            {error && (
+              <ErrorState
+                isRetrying={isRefetching}
+                onRetry={() => void refetch()}
+              >
+                {errorText(error)}
+              </ErrorState>
+            )}
+            <Account teacher={teacher} />
+          </>
         }
+        actions={
+          <>
+            <AddTeacherPayment teacher={teacher} />
+            <AddClass
+              teacher={teacher}
+              variant="outline"
+              reason={
+                teacher.isActive
+                  ? undefined
+                  : 'Para agregar una clase, primero activá al profesor.'
+              }
+            />
+          </>
+        }
+        details={<NextClasses person={{ teacherId: teacher.id }} />}
+        history={<History teacherId={teacher.id} />}
       />
-      <History teacherId={id} />
+      {open === 'edit' && (
+        <TeacherSheet teacher={teacher} onClose={close('edit')} />
+      )}
+      {open === 'delete' && (
+        <DeleteTeacher
+          teacher={teacher}
+          onClose={close('delete')}
+          onDeleted={() => {
+            /** The list is not active here, so it would open with the deleted teacher from its cache. */
+            queryClient.removeQueries(trpc.teachers.list.queryFilter());
+            void navigate({ to: '/profesores', replace: true });
+          }}
+        />
+      )}
     </>
   );
 }
 
 function TeacherPage() {
   const { id } = Route.useParams();
-  return (
-    <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
-      {/** The server answers an id that is not a UUID with JSON, not with a text. */}
-      {z.uuid().safeParse(id).success ? (
-        <Teacher key={id} id={id} />
-      ) : (
-        <>
-          <PageHeader title="Profesor" />
-          <ValidationError message="El profesor no existe." />
-        </>
-      )}
-    </section>
+  /** The server answers an id that is not a UUID with JSON, not with a text. */
+  return z.uuid().safeParse(id).success ? (
+    <TeacherPageContent key={id} id={id} />
+  ) : (
+    <PersonMissing to="/profesores" />
   );
 }
 

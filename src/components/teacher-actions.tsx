@@ -20,6 +20,10 @@ export type Teacher = inferRouterOutputs<AppRouter>['teachers']['list'][number];
 export const hasUnpaid = (teacher: Teacher) =>
   teacher.givenClasses + teacher.comingClasses > 0;
 
+/** Why a teacher cannot be paid, or `undefined` when one can. */
+export const unpaidReason = (teacher: Teacher) =>
+  hasUnpaid(teacher) ? undefined : 'No tiene clases sin pagar.';
+
 const teacherForm = z.object({
   lastName: z.string().trim().min(1, 'Escribí el apellido.'),
   name: z.string().trim().min(1, 'Escribí el nombre.'),
@@ -33,12 +37,14 @@ const fields = [
 /** The dialogs that the menu of a teacher can open. */
 export type TeacherDialog = 'edit' | 'delete';
 
-/** The "⋯" menu of a teacher. "Registrar pago" opens the page of the teacher. "Editar" and "Eliminar" open a dialog through `onOpen`. */
+/** The "⋯" menu of a teacher. "Registrar pago" opens the page of the teacher, so the page itself has `isPage` and leaves it out. "Editar" and "Eliminar" open a dialog through `onOpen`. */
 export function TeacherMenu({
   teacher,
+  isPage,
   onOpen,
 }: {
   teacher: Teacher;
+  isPage?: boolean;
   onOpen: (type: TeacherDialog) => void;
 }) {
   const { mutateAsync } = useMutation(trpc.teachers.active.mutationOptions());
@@ -46,13 +52,20 @@ export function TeacherMenu({
   return (
     <PersonMenu
       person={teacher}
-      main={{
-        label: 'Registrar pago',
-        icon: <Banknote aria-hidden />,
-        onSelect: () =>
-          void navigate({ to: '/profesores/$id', params: { id: teacher.id } }),
-        reason: hasUnpaid(teacher) ? undefined : 'No tiene clases sin pagar.',
-      }}
+      main={
+        isPage
+          ? undefined
+          : {
+              label: 'Registrar pago',
+              icon: <Banknote aria-hidden />,
+              onSelect: () =>
+                void navigate({
+                  to: '/profesores/$id',
+                  params: { id: teacher.id },
+                }),
+              reason: unpaidReason(teacher),
+            }
+      }
       onActive={(isActive) => mutateAsync({ id: teacher.id, isActive })}
       onOpen={onOpen}
     />
@@ -138,9 +151,11 @@ export function TeacherSheet({
 export function DeleteTeacher({
   teacher,
   onClose,
+  onDeleted,
 }: {
   teacher: Teacher;
   onClose: () => void;
+  onDeleted?: () => void;
 }) {
   const remove = useMutation(trpc.teachers.delete.mutationOptions());
   return (
@@ -151,6 +166,7 @@ export function DeleteTeacher({
       error={remove.error}
       onDelete={(onSuccess) => remove.mutate({ id: teacher.id }, { onSuccess })}
       onClose={onClose}
+      onDeleted={onDeleted}
     />
   );
 }

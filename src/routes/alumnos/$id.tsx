@@ -11,19 +11,15 @@ import {
   owes,
 } from '../../components/charge-sheet.tsx';
 import {
-  HistoryBones,
   MonthHistory,
   type HistoryRow,
 } from '../../components/month-history.tsx';
-import { PageHeader } from '../../components/page-header.tsx';
-import { NextClasses, PersonPage } from '../../components/person-page.tsx';
 import {
-  Bone,
-  ErrorState,
-  ErrorText,
-  Skeleton,
-} from '../../components/states.tsx';
-import { ButtonLink } from '../../components/button-link.tsx';
+  PersonMissing,
+  PersonPagePending,
+} from '../../components/person-page-states.tsx';
+import { NextClasses, PersonPage } from '../../components/person-page.tsx';
+import { Bone, ErrorState, Skeleton } from '../../components/states.tsx';
 import {
   DeleteStudent,
   StudentMenu,
@@ -220,18 +216,6 @@ function OwedList({ studentId, isOff }: { studentId: string; isOff: boolean }) {
   );
 }
 
-function Missing() {
-  return (
-    <div className="flex w-full max-w-2xl flex-col items-start gap-3 p-4">
-      <PageHeader title="Alumno" />
-      <ErrorText>El alumno no existe.</ErrorText>
-      <ButtonLink to="/alumnos" activeOptions={{ exact: true }}>
-        Ver alumnos
-      </ButtonLink>
-    </div>
-  );
-}
-
 /**
  * With `gcTime` 0 the page never starts from the balance of an older visit,
  * which a cobro keeps from its first render.
@@ -253,43 +237,13 @@ function Student({ id }: { id: string }) {
       { gcTime: 0, enabled: open !== 'delete' },
     ),
   );
-  if (!student && isRefusal(error)) return <Missing />;
+  if (!student && isRefusal(error)) return <PersonMissing to="/alumnos" />;
   if (!student)
     return (
-      <PersonPage
+      <PersonPagePending
         to="/alumnos"
-        title="Alumno"
-        about={!error && <Bone className="w-2/3" />}
-        account={
-          !error && (
-            <Skeleton className="flex flex-col gap-3">
-              <Bone className="h-8 w-1/2" />
-              <Bone className="w-1/4" />
-            </Skeleton>
-          )
-        }
-        actions={
-          !error && (
-            <>
-              <Bone className="h-11 grow lg:h-10" />
-              <Bone className="h-11 grow lg:h-10" />
-            </>
-          )
-        }
-        details={
-          error ? (
-            <ErrorState onRetry={() => void refetch()}>
-              {errorText(error)}
-            </ErrorState>
-          ) : (
-            <div aria-hidden className="flex flex-col gap-3 border-t py-4">
-              <Bone className="h-5 w-1/3" />
-              <Bone className="w-2/3" />
-              <Bone className="w-1/2" />
-            </div>
-          )
-        }
-        history={!error && <HistoryBones hasHead />}
+        error={error ? errorText(error) : undefined}
+        onRetry={() => void refetch()}
       />
     );
   const studies = [student.course, student.faculty, student.university]
@@ -345,7 +299,7 @@ function Student({ id }: { id: string }) {
             {owes(student) && (
               <OwedList studentId={student.id} isOff={open === 'charge'} />
             )}
-            <NextClasses studentId={student.id} />
+            <NextClasses person={{ studentId: student.id }} />
           </>
         }
         history={<StudentHistory student={student} />}
@@ -377,7 +331,7 @@ function StudentPage() {
   return z.uuid().safeParse(id).success ? (
     <Student key={id} id={id} />
   ) : (
-    <Missing />
+    <PersonMissing to="/alumnos" />
   );
 }
 

@@ -7,13 +7,14 @@ import {
 } from '@tanstack/react-table';
 import type { inferRouterOutputs } from '@trpc/server';
 import { format } from 'date-fns';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
-import { PillButton } from './button.tsx';
 import { Modal } from './modal.tsx';
 import { PaymentForm } from './payment-form.tsx';
 import { Spinner } from './spinner.tsx';
+import { unpaidReason, type Teacher } from './teacher-actions.tsx';
+import { Button } from './ui/button.tsx';
 
 type UnpaidClass =
   inferRouterOutputs<AppRouter>['classSessions']['unpaid'][number];
@@ -171,16 +172,34 @@ function TeacherPayment({
   );
 }
 
-/** The button to pay a teacher for chosen classes, with its dialog. */
-export function AddTeacherPayment({ teacherId }: { teacherId: string }) {
+/** The button to pay a teacher for chosen classes, with its dialog. It is off, with its reason, when no class is unpaid. */
+export function AddTeacherPayment({ teacher }: { teacher: Teacher }) {
   const [isOpen, setIsOpen] = useState(false);
+  const reasonId = useId();
   const close = () => setIsOpen(false);
+  const reason = unpaidReason(teacher);
   return (
     <>
-      <PillButton onClick={() => setIsOpen(true)}>Agregar pago</PillButton>
+      <Button
+        disabled={Boolean(reason)}
+        aria-describedby={reason ? reasonId : undefined}
+        onClick={() => setIsOpen(true)}
+      >
+        Registrar pago
+      </Button>
+      {reason && (
+        <p
+          data-reason
+          id={reasonId}
+          role="status"
+          className="text-sm text-muted-foreground"
+        >
+          {reason}
+        </p>
+      )}
       {isOpen && (
-        <Modal title="Agregar pago" onClose={close}>
-          <TeacherPayment teacherId={teacherId} onClose={close} />
+        <Modal title="Registrar pago" onClose={close}>
+          <TeacherPayment teacherId={teacher.id} onClose={close} />
         </Modal>
       )}
     </>
