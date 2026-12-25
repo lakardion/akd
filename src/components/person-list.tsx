@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { ArrowDown, ArrowDownWideNarrow, Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { words } from '../format.ts';
 import { PageHeader } from './page-header.tsx';
@@ -54,6 +54,52 @@ export const Fact = ({
         <span className="block text-sm text-muted-foreground">{note}</span>
       )}
     </dd>
+  </div>
+);
+
+/** A button in a head cell. The caller puts `aria-sort` on the head cell. The negative margin keeps its 24 px box from lifting the label above the other head labels. */
+export const SortButton = ({
+  isOn,
+  onClick,
+  children,
+}: {
+  isOn: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="-my-0.5 inline-flex min-h-6 items-center gap-1 underline-offset-4 hover:underline"
+  >
+    {children}
+    {isOn && <ArrowDown aria-hidden className="size-3.5" />}
+  </button>
+);
+
+/** Below `lg` it stands in for the strip and the sort buttons. */
+export const Band = ({
+  children,
+  sort,
+  isOn,
+  onSort,
+}: {
+  children: ReactNode;
+  sort: string;
+  isOn: boolean;
+  onSort: () => void;
+}) => (
+  <div className="flex flex-wrap items-center justify-between gap-x-3 border-b-2 border-axis bg-muted py-1 pr-1 pl-4 lg:hidden">
+    <p className="text-sm">{children}</p>
+    <button
+      type="button"
+      aria-pressed={isOn}
+      onClick={onSort}
+      className="flex h-11 scroll-mt-20 items-center gap-2 rounded-lg px-3 text-sm font-semibold aria-pressed:bg-foreground aria-pressed:text-background"
+    >
+      <ArrowDownWideNarrow aria-hidden className="size-4.5" />
+      {sort}
+    </button>
   </div>
 );
 

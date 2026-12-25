@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { z } from 'zod';
 import {
+  Band,
   bodyCell,
   Fact,
   Filters,
@@ -12,6 +13,7 @@ import {
   ListHeader,
   ListSkeleton,
   SearchField,
+  SortButton,
   SummaryStrip,
 } from '../../components/person-list.tsx';
 import { ChargeSheet, owes } from '../../components/charge-sheet.tsx';
@@ -46,6 +48,16 @@ const filters = {
   inactivos: { label: 'Inactivos', is: (s: Student) => !s.isActive },
 };
 type Filter = keyof typeof filters;
+
+const sumOf = (
+  students: Student[] | undefined,
+  key: 'balance' | 'debtHours' | 'debtAmount' | 'comingDebtAmount',
+) => students?.reduce((total, student) => total + Number(student[key]), 0);
+
+/** The larger debt first, then the more hours. */
+const byDebt = (a: Student, b: Student) =>
+  Number(b.debtAmount) - Number(a.debtAmount) ||
+  Number(b.debtHours) - Number(a.debtHours);
 
 function StudentRow({
   student,
@@ -171,11 +183,8 @@ function StudentRow({
 
 /** The totals of the whole academy, not of the rows that a search leaves. */
 function Totals({ students }: { students?: Student[] }) {
-  const sum = (
-    key: 'balance' | 'debtHours' | 'debtAmount' | 'comingDebtAmount',
-  ) => students?.reduce((total, student) => total + Number(student[key]), 0);
-  const total = sum('debtAmount');
-  const coming = sum('comingDebtAmount');
+  const total = sumOf(students, 'debtAmount');
+  const coming = sumOf(students, 'comingDebtAmount');
   return (
     <SummaryStrip>
       <Fact label="Activos">
@@ -199,10 +208,10 @@ function Totals({ students }: { students?: Student[] }) {
         )}
       </Fact>
       <Fact label="Horas que deben">
-        <Hours value={sum('debtHours')} />
+        <Hours value={sumOf(students, 'debtHours')} />
       </Fact>
       <Fact label="Horas a favor">
-        <Hours value={sum('balance')} />
+        <Hours value={sumOf(students, 'balance')} />
       </Fact>
     </SummaryStrip>
   );
@@ -214,10 +223,14 @@ function Students() {
   >();
   const listRef = useRef<HTMLElement>(null);
   const list = useQuery(trpc.students.list.queryOptions());
-  const { buscar = '', filtro = 'todos' } = Route.useSearch();
+  const { buscar = '', filtro = 'todos', orden } = Route.useSearch();
   const navigate = Route.useNavigate();
   const setSearch = (
-    change: { buscar?: string; filtro?: Exclude<Filter, 'todos'> },
+    change: {
+      buscar?: string;
+      filtro?: Exclude<Filter, 'todos'>;
+      orden?: 'deuda';
+    },
     replace = false,
   ) =>
     navigate({
@@ -228,7 +241,8 @@ function Students() {
   const found = list.data?.filter((student) =>
     matches(fullName(student), buscar),
   );
-  const students = found?.filter(filters[filtro].is);
+  const shown = found?.filter(filters[filtro].is);
+  const students = orden ? shown?.toSorted(byDebt) : shown;
   /** One scale for both sides and for every search. */
   const max = Math.max(
     1,
@@ -238,6 +252,7 @@ function Students() {
     ]),
   );
   const letters = initials(students ?? []);
+  const debtors = list.data?.filter(owes).length;
   /** A dialog that fades out calls this after a newer one opened, so it clears only its own. */
   const close = () => {
     setOpen((now) => (now === open ? undefined : now));
@@ -341,54 +356,88 @@ function Students() {
           </div>
         )}
         {students && students.length > 0 && (
-          <table
-            role="table"
-            className="block w-full border-separate border-spacing-0 lg:table lg:table-fixed"
-          >
-            <caption className="sr-only">
-              Alumnos, con lo que deben y sus horas
-            </caption>
-            <thead role="rowgroup" className="hidden lg:table-header-group">
-              <tr role="row">
-                <td aria-hidden className={`${headCell} w-14`} />
-                <th role="columnheader" className={`${headCell} text-left`}>
-                  Alumno
-                </th>
-                <th
-                  role="columnheader"
-                  className={`${headCell} w-44 pr-1.5 text-right xl:w-48`}
-                >
-                  Debe
-                </th>
-                <th
-                  role="columnheader"
-                  className={`${headCell} w-26 border-r-2 border-r-axis pr-3 text-right xl:w-48`}
-                >
-                  Horas que debe
-                </th>
-                <th
-                  role="columnheader"
-                  className={`${headCell} w-26 pl-3 text-left xl:w-48`}
-                >
-                  Horas a favor
-                </th>
-                <th role="columnheader" className={`${headCell} w-36 xl:w-40`}>
-                  <span className="sr-only">Acciones</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup" className="block lg:table-row-group">
-              {students.map((student, i) => (
-                <StudentRow
-                  key={student.id}
-                  student={student}
-                  letter={letters[i]!}
-                  max={max}
-                  onOpen={(type) => setOpen({ type, student })}
-                />
-              ))}
-            </tbody>
-          </table>
+          <>
+            <Band
+              sort="Mayor deuda primero"
+              isOn={!!orden}
+              onSort={() => setSearch({ orden: orden ? undefined : 'deuda' })}
+            >
+              {debtors === 0
+                ? 'Nadie debe'
+                : debtors === 1
+                  ? 'Debe 1'
+                  : `Deben ${debtors}`}{' '}
+              <span className="block text-base font-bold">
+                <Money value={sumOf(list.data, 'debtAmount')} />
+              </span>
+            </Band>
+            <table
+              role="table"
+              className="block w-full border-separate border-spacing-0 lg:table lg:table-fixed"
+            >
+              <caption className="sr-only">
+                Alumnos, con lo que deben y sus horas
+              </caption>
+              <thead role="rowgroup" className="hidden lg:table-header-group">
+                <tr role="row">
+                  <td aria-hidden className={`${headCell} w-14`} />
+                  <th
+                    role="columnheader"
+                    aria-sort={orden ? undefined : 'ascending'}
+                    className={`${headCell} text-left`}
+                  >
+                    <SortButton
+                      isOn={!orden}
+                      onClick={() => setSearch({ orden: undefined })}
+                    >
+                      Alumno
+                    </SortButton>
+                  </th>
+                  <th
+                    role="columnheader"
+                    aria-sort={orden ? 'descending' : undefined}
+                    className={`${headCell} w-44 pr-1.5 text-right xl:w-48`}
+                  >
+                    <SortButton
+                      isOn={!!orden}
+                      onClick={() => setSearch({ orden: 'deuda' })}
+                    >
+                      Debe
+                    </SortButton>
+                  </th>
+                  <th
+                    role="columnheader"
+                    className={`${headCell} w-26 border-r-2 border-r-axis pr-3 text-right xl:w-48`}
+                  >
+                    Horas que debe
+                  </th>
+                  <th
+                    role="columnheader"
+                    className={`${headCell} w-26 pl-3 text-left xl:w-48`}
+                  >
+                    Horas a favor
+                  </th>
+                  <th
+                    role="columnheader"
+                    className={`${headCell} w-36 xl:w-40`}
+                  >
+                    <span className="sr-only">Acciones</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup" className="block lg:table-row-group">
+                {students.map((student, i) => (
+                  <StudentRow
+                    key={student.id}
+                    student={student}
+                    letter={orden ? '' : letters[i]!}
+                    max={max}
+                    onOpen={(type) => setOpen({ type, student })}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </section>
       <p role="status" className="sr-only">
@@ -428,6 +477,7 @@ export const Route = createFileRoute('/alumnos/')({
       .enum(['deuda', 'sin-horas', 'inactivos'])
       .optional()
       .catch(undefined),
+    orden: z.enum(['deuda']).optional().catch(undefined),
   }),
   component: Students,
 });
