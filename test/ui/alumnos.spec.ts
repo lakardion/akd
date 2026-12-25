@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Student } from '../../src/components/student-actions.tsx';
-import { fullName, hours, money, moneyText } from '../../src/format.ts';
+import {
+  fullName,
+  hours,
+  money,
+  moneyText,
+  thisMonth,
+} from '../../src/format.ts';
 import { post, read, refuse } from './api.ts';
 import {
   expectAccessible,
@@ -41,8 +47,24 @@ const rowOf = (page: Page, label: string) =>
   });
 const listOf = (page: Page) =>
   page.getByRole('region', { name: 'Lista de alumnos' });
+/** The value of one total of the strip. */
+const factOf = (page: Page, label: string) =>
+  listOf(page)
+    .locator('dl > div')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .locator('dd');
 const menuOf = (page: Page, label: string) =>
   page.getByRole('button', { name: `Acciones de ${label}` });
+
+/** An active student with debt and a name that no other has. */
+const debtorOf = (students: Student[]) =>
+  students.find(
+    (student) =>
+      student.isActive &&
+      Number(student.debtHours) > 0 &&
+      students.filter((other) => fullName(other) === fullName(student))
+        .length === 1,
+  )!;
 
 async function chooseAction(page: Page, label: string, action: string) {
   await page.goto('/alumnos');
@@ -132,13 +154,7 @@ test('the delete dialog names the student, and a used student stays inactive', a
   expect((await list(page)).some((student) => student.id === id)).toBe(false);
 
   const students = await list(page);
-  const debtor = students.find(
-    (student) =>
-      student.isActive &&
-      Number(student.debtHours) > 0 &&
-      students.filter((other) => fullName(other) === fullName(student))
-        .length === 1,
-  )!;
+  const debtor = debtorOf(students);
   const debtorLabel = fullName(debtor);
   await chooseAction(page, debtorLabel, 'Eliminar');
   await dialog.getByRole('button', { name: 'Eliminar alumno' }).click();
@@ -236,6 +252,114 @@ test('an edit has the values of the student and asks before it drops a change', 
   expect((await single(page, student.id)).name).toBe('Cambio');
 });
 
+test('the strip shows the whole academy, whatever the search', async ({
+  page,
+}) => {
+  const students = await list(page);
+  const sum = (
+    key: 'debtAmount' | 'debtHours' | 'balance' | 'comingDebtAmount',
+  ) => students.reduce((total, student) => total + Number(student[key]), 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos');
+  const expectStrip = async () => {
+    await expect(factOf(page, 'Activos')).toHaveText(
+      String(students.filter((s) => s.isActive).length),
+    );
+    await expect(factOf(page, 'Con deuda')).toHaveText(
+      String(students.filter((s) => Number(s.debtHours) > 0).length),
+    );
+    await expect(factOf(page, 'Total por cobrar')).toContainText(
+      `Debe ${money(sum('debtAmount'))}`,
+    );
+    await expect(factOf(page, 'Total por cobrar')).toContainText(
+      `incluye ${moneyText(sum('comingDebtAmount'))} de clases futuras`,
+    );
+    await expect(factOf(page, 'Horas que deben')).toHaveText(
+      hours(sum('debtHours')),
+    );
+    await expect(factOf(page, 'Horas a favor')).toHaveText(
+      hours(sum('balance')),
+    );
+  };
+  await expectStrip();
+  await page
+    .getByRole('searchbox', { name: 'Buscar alumnos' })
+    .fill('Nadie con este nombre');
+  await expect(listOf(page).getByRole('row')).toHaveCount(0);
+  await expectStrip();
+});
+
+test('"Cobrar" is only on the rows with debt', async ({ page }) => {
+  const debtors = (await list(page)).filter((s) => Number(s.debtHours) > 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos');
+  await expect(
+    listOf(page).getByRole('button', { name: /^Cobrar a / }),
+  ).toHaveCount(debtors.length);
+});
+
+test('a student is charged from the list, and the focus stays in it', async ({
+  page,
+}) => {
+  const debtor = debtorOf(await list(page));
+  const label = fullName(debtor);
+  const payments = async () =>
+    (
+      await read(page, 'students.history', {
+        studentId: debtor.id,
+        month: thisMonth(),
+      })
+    ).filter((entry: { type: string }) => entry.type === 'payment');
+  const before = new Set((await payments()).map((p: { id: string }) => p.id));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos');
+  await page.getByRole('button', { name: `Cobrar a ${label}` }).click();
+  const sheet = page.getByRole('dialog', { name: 'Cobrar deuda' });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole('button', { name: 'Registrar cobro' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: `Cobrar a ${label}` }),
+  ).toHaveCount(0);
+  expect(Number((await single(page, debtor.id)).debtHours)).toBe(0);
+  /** The button is gone, so the focus is in the list: on the section or on the menu of the row. */
+  await expect(listOf(page).locator(':focus, :scope:focus')).toHaveCount(1);
+  await menuOf(page, label).click();
+  await page.getByRole('menuitem', { name: 'Registrar cobro' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Registrar cobro' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  const added = (await payments()).filter(
+    (p: { id: string }) => !before.has(p.id),
+  );
+  expect(added).toHaveLength(1);
+  await post(page, 'payments.undo', { id: added[0].id });
+});
+
+test('the menu has the cobro for a student with no debt, and for a debtor on a phone', async ({
+  page,
+}) => {
+  const { label } = await makeStudent(page);
+  await chooseAction(page, label, 'Registrar cobro');
+  await expect(
+    page.getByRole('dialog', { name: 'Registrar cobro' }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  const debtor = debtorOf(await list(page));
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/alumnos');
+  await expect(rowOf(page, fullName(debtor))).toBeVisible();
+  await expect(
+    listOf(page).getByRole('button', { name: /^Cobrar a / }),
+  ).toHaveCount(0);
+  await menuOf(page, fullName(debtor)).click();
+  await page.getByRole('menuitem', { name: 'Cobrar deuda' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'Cobrar deuda' }),
+  ).toBeVisible();
+});
+
 const rowOfId = (page: Page, id: string) =>
   page
     .getByRole('row')
@@ -305,6 +429,14 @@ test('the list shows its error, its empty state and its rows', async ({
   });
   await page.goto('/alumnos');
   await expect(region.getByText('Cargando')).toHaveCount(1);
+  await expect(factOf(page, 'Activos')).toHaveText('—');
+  for (const label of [
+    'Con deuda',
+    'Total por cobrar',
+    'Horas que deben',
+    'Horas a favor',
+  ])
+    await expect(factOf(page, label)).toHaveText('—');
   release();
   await expect(region.getByRole('row').nth(1)).toBeVisible();
   await page.unroute(students);
@@ -334,6 +466,7 @@ test('the list shows its error, its empty state and its rows', async ({
   });
   await page.goto('/alumnos');
   await expect(region.getByText('Todavía no hay alumnos.')).toBeVisible();
+  await expect(factOf(page, 'Total por cobrar')).toHaveText(money(0));
   await expect(
     region.getByRole('button', { name: 'Agregar alumno' }),
   ).toBeVisible();

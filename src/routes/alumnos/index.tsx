@@ -3,11 +3,13 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import {
   bodyCell,
+  Fact,
   headCell,
   initials,
   ListSkeleton,
+  SummaryStrip,
 } from '../../components/person-list.tsx';
-import { owes } from '../../components/charge-sheet.tsx';
+import { ChargeSheet, owes } from '../../components/charge-sheet.tsx';
 import { PageHeader } from '../../components/page-header.tsx';
 import { SearchInput } from '../../components/search-input.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
@@ -16,6 +18,7 @@ import {
   StudentMenu,
   StudentSheet,
   type Student,
+  type StudentDialog,
 } from '../../components/student-actions.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import {
@@ -39,7 +42,7 @@ function StudentRow({
   student: Student;
   letter: string;
   max: number;
-  onOpen: (type: 'edit' | 'delete') => void;
+  onOpen: (type: StudentDialog) => void;
 }) {
   const { isActive, course } = student;
   const isDebtor = owes(student);
@@ -133,7 +136,18 @@ function StudentRow({
         )}
       </td>
       <td role="cell" className={`${bodyCell} lg:pr-5`}>
-        <span className="flex items-center justify-end">
+        <span className="flex items-center justify-end gap-1">
+          {isDebtor && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Cobrar a ${fullName(student)}`}
+              className="max-lg:hidden"
+              onClick={() => onOpen('charge')}
+            >
+              Cobrar
+            </Button>
+          )}
           <StudentMenu student={student} onOpen={onOpen} />
         </span>
       </td>
@@ -141,10 +155,49 @@ function StudentRow({
   );
 }
 
+/** The totals of the whole academy, not of the rows that a search leaves. */
+function Totals({ students }: { students?: Student[] }) {
+  const sum = (
+    key: 'balance' | 'debtHours' | 'debtAmount' | 'comingDebtAmount',
+  ) => students?.reduce((total, student) => total + Number(student[key]), 0);
+  const total = sum('debtAmount');
+  const coming = sum('comingDebtAmount');
+  return (
+    <SummaryStrip>
+      <Fact label="Activos">
+        {students?.filter((student) => student.isActive).length ?? '—'}
+      </Fact>
+      <Fact label="Con deuda">{students?.filter(owes).length ?? '—'}</Fact>
+      <Fact
+        label="Total por cobrar"
+        note={
+          coming ? `incluye ${moneyText(coming)} de clases futuras` : undefined
+        }
+      >
+        {total ? (
+          <span className="-ml-1.5">
+            <DebtMark hideWord>
+              <Money value={total} />
+            </DebtMark>
+          </span>
+        ) : (
+          <Money value={total} />
+        )}
+      </Fact>
+      <Fact label="Horas que deben">
+        <Hours value={sum('debtHours')} />
+      </Fact>
+      <Fact label="Horas a favor">
+        <Hours value={sum('balance')} />
+      </Fact>
+    </SummaryStrip>
+  );
+}
+
 function Students() {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<
-    { type: 'create' } | { type: 'edit' | 'delete'; student: Student }
+    { type: 'create' } | { type: StudentDialog; student: Student }
   >();
   const listRef = useRef<HTMLElement>(null);
   const list = useQuery(trpc.students.list.queryOptions());
@@ -187,6 +240,7 @@ function Students() {
         aria-label="Lista de alumnos"
         className="outline-none"
       >
+        <Totals students={list.data} />
         {list.error && (
           <div className={side}>
             <ErrorState
@@ -250,7 +304,7 @@ function Students() {
                 >
                   Horas a favor
                 </th>
-                <th role="columnheader" className={`${headCell} w-16`}>
+                <th role="columnheader" className={`${headCell} w-36 xl:w-40`}>
                   <span className="sr-only">Acciones</span>
                 </th>
               </tr>
@@ -274,6 +328,13 @@ function Students() {
           `${count} ${count === 1 ? 'alumno' : 'alumnos'} en la lista`}
       </p>
       {open?.type === 'create' && <StudentSheet key="create" onClose={close} />}
+      {open?.type === 'charge' && (
+        <ChargeSheet
+          key={`charge-${open.student.id}`}
+          student={open.student}
+          onClose={close}
+        />
+      )}
       {open?.type === 'edit' && (
         <StudentSheet
           key={`edit-${open.student.id}`}
