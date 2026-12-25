@@ -2,8 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { trpc } from '../trpc.ts';
-import { ClassForm } from './class-form.tsx';
-import { Modal } from './modal.tsx';
+import { ClassSheet } from './class-sheet.tsx';
 import type { Person } from './person-picker.tsx';
 import { Button } from './ui/button.tsx';
 
@@ -22,7 +21,7 @@ const Blocked = () => (
   </>
 );
 
-/** The button for a new class, with its dialog. `student` and `teacher` are filled in. */
+/** The button for a new class, with its sheet. `student` and `teacher` are filled in. */
 export function AddClass({
   student,
   teacher,
@@ -42,7 +41,6 @@ export function AddClass({
     trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }),
   );
   const isBlocked = teacherCount.data === 0 || teacherRates.data?.length === 0;
-  const close = () => setIsOpen(false);
   return (
     <>
       <Button
@@ -64,12 +62,10 @@ export function AddClass({
         </p>
       )}
       {isOpen && (
-        <Modal title="Agregar clase" onClose={close}>
-          <ClassForm
-            source={{ type: 'new', student, teacher }}
-            onClose={close}
-          />
-        </Modal>
+        <ClassSheet
+          source={{ type: 'new', student, teacher }}
+          onClose={() => setIsOpen(false)}
+        />
       )}
     </>
   );
