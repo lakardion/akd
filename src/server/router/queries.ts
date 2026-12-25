@@ -40,12 +40,15 @@ export const inMonth = (column: string, value: z.infer<typeof month>) => {
     and ${sql.ref(column)} < (${start} + interval '1 month') at time zone ${zone}`;
 };
 
+/** The end of a class. The query must have the table `class_session`. */
+export const classEnd = sql<Date>`class_session.date
+  + class_session.hours * interval '1 hour'`;
+
 /**
  * True for a class that has ended. A running class is a coming one. The query
  * must have the table `class_session`.
  */
-export const isGiven = sql<boolean>`class_session.date
-  + class_session.hours * interval '1 hour' <= now()`;
+export const isGiven = sql<boolean>`${classEnd} <= now()`;
 
 /**
  * True for a class that started before this month, in Argentine time. The query
@@ -53,6 +56,24 @@ export const isGiven = sql<boolean>`class_session.date
  */
 export const isBeforeThisMonth = sql<boolean>`class_session.date
   < date_trunc('month', now() at time zone ${zone}) at time zone ${zone}`;
+
+/**
+ * True for a class that starts after today, in Argentine time. The query must
+ * have the table `class_session`.
+ */
+export const isAfterToday = sql<boolean>`class_session.date
+  >= (date_trunc('day', now() at time zone ${zone}) + interval '1 day') at time zone ${zone}`;
+
+/**
+ * The day a class starts, in Argentine time. The query must have the table
+ * `class_session`.
+ */
+export const classDay = sql`date_trunc('day', class_session.date at time zone ${zone})`;
+
+/**
+ * What a debt costs, rounded. The query must have the table `student_debt`.
+ */
+export const debtAmount = sql<string>`round(student_debt.hours * student_debt.rate, 2)`;
 
 /** The text with no accents, in lowercase. */
 export const plain = (text: RawBuilder<unknown>) =>
@@ -74,17 +95,35 @@ export const nameContains = (query: string) => {
   return sql<boolean>`(${sql.join(conditions, sql` and `)})`;
 };
 
+const studentsOfClass = expressionBuilder<Database, 'class_session'>()
+  .selectFrom('class_session_student')
+  .innerJoin('student', 'student.id', 'class_session_student.student_id')
+  .select(['student.id', 'student.name', 'student.last_name as lastName'])
+  .whereRef('class_session_student.class_session_id', '=', 'class_session.id')
+  .orderBy(plain(sql`student.last_name`))
+  .orderBy(plain(sql`student.name`))
+  .orderBy('student.id');
+
 /**
  * The students of a class, by surname. The query must have the table
  * `class_session`.
  */
-export const classStudents = jsonArrayFrom(
-  expressionBuilder<Database, 'class_session'>()
-    .selectFrom('class_session_student')
-    .innerJoin('student', 'student.id', 'class_session_student.student_id')
-    .select(['student.id', 'student.name', 'student.last_name as lastName'])
-    .whereRef('class_session_student.class_session_id', '=', 'class_session.id')
-    .orderBy(plain(sql`student.last_name`))
-    .orderBy(plain(sql`student.name`))
-    .orderBy('student.id'),
+export const classStudents = jsonArrayFrom(studentsOfClass);
+
+/**
+ * The students of a class, each with the unpaid debt of the class, as decimal
+ * strings. The query must have the table `class_session`.
+ */
+export const classStudentsWithDebt = jsonArrayFrom(
+  studentsOfClass
+    .leftJoin('student_debt', (join) =>
+      join
+        .onRef('student_debt.class_session_id', '=', 'class_session.id')
+        .onRef('student_debt.student_id', '=', 'student.id')
+        .on('student_debt.payment_id', 'is', null),
+    )
+    .select([
+      sql<string>`coalesce(student_debt.hours, 0.00)::text`.as('debtHours'),
+      sql<string>`coalesce(${debtAmount}, 0.00)::text`.as('debtAmount'),
+    ]),
 );

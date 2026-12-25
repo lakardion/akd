@@ -5,6 +5,7 @@ import { month } from '../../month.ts';
 import { lockStudents, refuse } from '../ledger.ts';
 import {
   cursor,
+  debtAmount,
   inMonth,
   isGiven,
   nameContains,
@@ -50,11 +51,6 @@ async function updateStudent(
     .executeTakeFirst();
   if (!updated) throw refuse('El alumno no existe.');
 }
-
-/**
- * What a debt costs, rounded. The query must have the table `student_debt`.
- */
-const debtAmount = sql<string>`round(student_debt.hours * student_debt.rate, 2)`;
 
 const withAccount = (db: Kysely<Database>) =>
   db
