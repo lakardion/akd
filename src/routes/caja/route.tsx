@@ -1,7 +1,10 @@
 import { Link, Outlet, createFileRoute } from '@tanstack/react-router';
 import { PageHeader } from '../../components/page-header.tsx';
 
-const tabs = [{ to: '/caja/por-cobrar', label: 'Por cobrar' }] as const;
+const tabs = [
+  { to: '/caja/por-cobrar', label: 'Por cobrar' },
+  { to: '/caja/por-pagar', label: 'Por pagar' },
+] as const;
 
 function Cash() {
   return (

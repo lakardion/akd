@@ -3,7 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { owes } from '../../components/charge-sheet.tsx';
-import { Ledger, LedgerTotals, type Column } from '../../components/ledger.tsx';
+import {
+  Ledger,
+  LedgerTotals,
+  Nothing,
+  Share,
+  type Column,
+} from '../../components/ledger.tsx';
 import { ListSkeleton } from '../../components/person-list.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
 import {
@@ -34,24 +40,9 @@ import { errorText, trpc } from '../../trpc.ts';
 const side = 'px-4 lg:px-6';
 
 /** An amount with its hours. It reads the hours, because a small debt can cost 0. */
-function Share({ amount, length }: { amount: number; length: number }) {
-  if (length === 0)
-    return (
-      <>
-        <span aria-hidden className="text-muted-foreground">
-          –
-        </span>
-        <span className="sr-only">nada</span>
-      </>
-    );
-  return (
-    <span className="flex flex-col items-end min-[90rem]:flex-row-reverse min-[90rem]:items-baseline min-[90rem]:gap-4">
-      <Money value={amount} />{' '}
-      <span className="text-sm text-muted-foreground">
-        <Hours value={length} />
-      </span>
-    </span>
-  );
+function DebtShare({ amount, length }: { amount: number; length: number }) {
+  if (length === 0) return <Nothing />;
+  return <Share amount={amount} note={<Hours value={length} />} />;
 }
 
 const given = (s: Student) => ({
@@ -114,7 +105,7 @@ const columnsOf = (
   {
     head: 'Clases dadas',
     className: 'lg:w-32 text-right max-lg:hidden min-[90rem]:w-56',
-    cell: (s) => <Share {...given(s)} />,
+    cell: (s) => <DebtShare {...given(s)} />,
     subtotal: (rows) => <Money value={givenSum(rows)} />,
   },
   {
@@ -124,7 +115,7 @@ const columnsOf = (
     cell: (s) => (
       <>
         <div className="text-muted-foreground max-lg:hidden">
-          <Share
+          <DebtShare
             amount={Number(s.comingDebtAmount)}
             length={Number(s.comingDebtHours)}
           />
