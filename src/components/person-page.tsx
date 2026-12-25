@@ -8,6 +8,10 @@ import { PageHeader } from './page-header.tsx';
 import { Bone, ErrorState, Skeleton } from './states.tsx';
 import { DateText } from './values.tsx';
 
+/** Moves the focus to the history, so a retry that removes its button does not lose it. */
+export const focusHistory = () =>
+  document.getElementById('historial')?.focus({ preventScroll: true });
+
 /** The page of one person: the pane with the facts and the actions, and the history beside it, or below it on a phone. `--actions-height` is the height of the sticky actions, so a focused control scrolls clear of them. A `data-reason` text in the actions makes the bar higher and takes a line of its own. */
 export function PersonPage({
   to,
@@ -78,7 +82,7 @@ export function PersonPage({
           id="historial"
           tabIndex={-1}
           aria-label="Historial"
-          className="min-w-0 scroll-mt-(--actions-height) p-4 outline-none lg:p-6 max-lg:[&_button]:scroll-mt-(--actions-height)"
+          className="min-w-0 scroll-mt-(--actions-height) outline-none max-lg:[&_button]:scroll-mt-(--actions-height)"
         >
           {history}
         </section>
@@ -107,9 +111,8 @@ export function NextClasses({ studentId }: { studentId: string }) {
           className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4 lg:hidden"
           onClick={(event) => {
             event.preventDefault();
-            const history = document.getElementById('historial');
-            history?.scrollIntoView();
-            history?.focus({ preventScroll: true });
+            document.getElementById('historial')?.scrollIntoView();
+            focusHistory();
           }}
         >
           Ir al historial
