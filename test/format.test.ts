@@ -103,3 +103,8 @@ inZones('a name has the last name first and matches with no accents', () => {
   assert.ok(format.matches('', ''));
   assert.ok(!format.matches('Acuña Abril', 'acuna juan'));
 });
+
+inZones('classesText has a singular', () => {
+  assert.equal(format.classesText(1), '1 clase');
+  assert.equal(format.classesText(0), '0 clases');
+});

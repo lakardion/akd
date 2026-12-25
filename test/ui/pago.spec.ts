@@ -1,0 +1,337 @@
+import { expect, test, type Page } from '@playwright/test';
+import type { Teacher } from '../../src/components/teacher-actions.tsx';
+import {
+  classesText,
+  isoDay,
+  money,
+  monthName,
+  thisMonth,
+} from '../../src/format.ts';
+import { answer, makeTeacher, read } from './api.ts';
+import {
+  expectAccessible,
+  expectNoSidewaysScroll,
+  failOnPageFailures,
+  themes,
+} from './checks.ts';
+
+let isRefusing = false;
+test.beforeEach(() => {
+  isRefusing = false;
+});
+failOnPageFailures(
+  (response) => isRefusing && /teachers\.single/.test(response.url()),
+);
+
+type Row = { id: string; date: string; isGiven: boolean };
+
+const teachers = (page: Page): Promise<Teacher[]> =>
+  read(page, 'teachers.list');
+const unpaidOf = (page: Page, teacherId: string): Promise<Row[]> =>
+  read(page, 'classSessions.unpaid', { teacherId });
+const list = (page: Page) =>
+  page.getByRole('region', { name: 'Clases sin pagar' });
+const rowBoxes = (page: Page) =>
+  list(page).getByRole('listitem').getByRole('checkbox');
+const summary = (page: Page) =>
+  page.getByRole('status').filter({ hasText: /clase/ });
+const title = (month: string) => {
+  const name = monthName(month);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+const monthOf = (row: Row) => isoDay(new Date(row.date)).slice(0, 7);
+
+/** The first teacher with classes due now. */
+const dueTeacher = async (page: Page) =>
+  (await teachers(page)).find((t) => t.dueClasses > 0)!;
+
+/** A teacher with at least two given classes in one month, and a coming class. */
+async function groupTeacher(page: Page) {
+  for (const teacher of await teachers(page)) {
+    if (!teacher.comingClasses) continue;
+    const rows = await unpaidOf(page, teacher.id);
+    const given = rows.filter((row) => row.isGiven).map(monthOf);
+    const month = given.find(
+      (one) => given.filter((m) => m === one).length > 1,
+    );
+    if (month) return { teacher, rows, month };
+  }
+  throw new Error('The demo data has no such teacher.');
+}
+
+/** Many classes that are all coming, so that nothing is chosen and no quote is asked. */
+const manyComing = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: crypto.randomUUID(),
+    date: new Date(Date.UTC(2099, 0, 1 + i, 12)).toISOString(),
+    hours: '1.00',
+    teacherRate: '1000.00',
+    studentCount: 1,
+    total: '1000.00',
+    isGiven: false,
+    students: [
+      { id: crypto.randomUUID(), name: 'Prueba', lastName: `Zeta${i}` },
+    ],
+  }));
+const manyDates = (count: number) =>
+  Array.from({ length: count }, (_, i) => `${i}.date`);
+
+/** Turns the checkbox of a group on or off, from any of its three states. */
+async function setGroup(box: ReturnType<Page['locator']>, isOn: boolean) {
+  for (let i = 0; i < 2; i++)
+    if ((await box.getAttribute('aria-checked')) !== String(isOn))
+      await box.click();
+}
+
+test('the start choice is what is due now, and the total follows it', async ({
+  page,
+}) => {
+  const teacher = await dueTeacher(page);
+  await page.goto(`/profesores/${teacher.id}/pago`);
+  await expect(rowBoxes(page).first()).toBeVisible();
+  await expect(
+    rowBoxes(page).and(page.locator('[aria-checked=true]')),
+  ).toHaveCount(teacher.dueClasses);
+  await expect(summary(page)).toContainText(classesText(teacher.dueClasses));
+  await expect(summary(page)).toContainText(money(teacher.dueAmount));
+
+  /** Only the class of 2020 is chosen. One that is not given yet runs now, and the groups are in the order of the months. */
+  const [first, second, third] = await unpaidOf(page, teacher.id);
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const rows = [
+    { ...first!, date: '2020-03-02T12:00:00.000Z', isGiven: true },
+    { ...second!, date: at(-60_000), isGiven: false },
+    { ...third!, date: at(0), isGiven: true },
+  ];
+  await answer(page, 'classSessions.unpaid', rows, [
+    '0.date',
+    '1.date',
+    '2.date',
+  ]);
+  await page.reload();
+  await expect(rowBoxes(page)).toHaveCount(3);
+  await expect(
+    rowBoxes(page).and(page.locator('[aria-checked=true]')),
+  ).toHaveCount(1);
+  await expect(rowBoxes(page).first()).toBeChecked();
+  const names = await list(page)
+    .getByRole('region')
+    .evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')));
+  expect(names).toEqual([
+    title('2020-03'),
+    title(thisMonth()),
+    'Clases futuras',
+  ]);
+  const quote = await read(page, 'teacherPayments.quote', {
+    teacherId: teacher.id,
+    classSessionIds: [first!.id],
+  });
+  await expect(summary(page)).toContainText(classesText(1));
+  await expect(summary(page)).toContainText(money(quote.value));
+});
+
+test('the classes are in a group for each month, and the coming ones last', async ({
+  page,
+}) => {
+  const { teacher, rows } = await groupTeacher(page);
+  const months = [
+    ...new Set(rows.filter((row) => row.isGiven).map(monthOf)),
+  ].map(title);
+  await page.goto(`/profesores/${teacher.id}/pago`);
+  const groups = list(page).getByRole('region');
+  await expect(groups).toHaveCount(months.length + 1);
+  const names = await groups.evaluateAll((all) =>
+    all.map((one) => one.getAttribute('aria-label')),
+  );
+  expect(names).toEqual([...months, 'Clases futuras']);
+});
+
+test('a group has a checkbox with a mixed state, and the total follows the choice', async ({
+  page,
+}) => {
+  const { teacher, rows, month } = await groupTeacher(page);
+  await page.goto(`/profesores/${teacher.id}/pago`);
+  const group = list(page).getByRole('region', { name: title(month) });
+  const head = group.getByRole('checkbox').first();
+  const inGroup = group.getByRole('listitem').getByRole('checkbox');
+  await expect(inGroup.first()).toBeVisible();
+  for (const other of await list(page).getByRole('region').all())
+    await setGroup(other.getByRole('checkbox').first(), false);
+  await expect(summary(page)).toContainText(money(0));
+  await expect(summary(page)).toContainText(classesText(0));
+
+  const count = await inGroup.count();
+  const ids = rows
+    .filter((row) => row.isGiven && monthOf(row) === month)
+    .map((row) => row.id);
+  expect(ids).toHaveLength(count);
+  const quote = await read(page, 'teacherPayments.quote', {
+    teacherId: teacher.id,
+    classSessionIds: ids,
+  });
+  await head.click();
+  await expect(head).toBeChecked();
+  await expect(group).toContainText(`${count} de ${classesText(count)}`);
+  await expect(summary(page)).toContainText(money(quote.value));
+
+  await inGroup.first().click();
+  await expect(head).toHaveAttribute('aria-checked', 'mixed');
+  await expect(group).toContainText(`${count - 1} de ${classesText(count)}`);
+  await head.click();
+  await expect(head).toBeChecked();
+  await head.click();
+  await expect(head).not.toBeChecked();
+  await expect(group).toContainText(`0 de ${classesText(count)}`);
+  await expect(summary(page)).toContainText(money(0));
+
+  const coming = list(page).getByRole('region', { name: 'Clases futuras' });
+  await coming.getByRole('checkbox').first().click();
+  await expect(summary(page)).toContainText('futura');
+});
+
+test('a failed quote shows no old amount, and a failed load shows no total', async ({
+  page,
+}) => {
+  const teacher = (await teachers(page)).find(
+    (t) => t.dueClasses > 0 && t.givenClasses + t.comingClasses > t.dueClasses,
+  )!;
+  let isAborting = false;
+  await page.route(/teacherPayments\.quote/, (route) =>
+    isAborting ? route.abort() : route.continue(),
+  );
+  await page.goto(`/profesores/${teacher.id}/pago`);
+  await expect(summary(page)).toContainText(money(teacher.dueAmount));
+  isAborting = true;
+  const checked = await rowBoxes(page).evaluateAll((all) =>
+    all.map((one) => one.getAttribute('aria-checked') === 'true'),
+  );
+  const added = checked.indexOf(false);
+  await rowBoxes(page).nth(added).click();
+  await expect(summary(page).getByRole('alert')).toBeVisible();
+  await expect(summary(page)).not.toContainText('$');
+  isAborting = false;
+  const rows = await unpaidOf(page, teacher.id);
+  const quote = await read(page, 'teacherPayments.quote', {
+    teacherId: teacher.id,
+    classSessionIds: rows
+      .filter((_, i) => checked[i] || i === added)
+      .map((row) => row.id),
+  });
+  await summary(page).getByRole('button', { name: 'Reintentar' }).click();
+  await expect(summary(page)).toContainText(money(quote.value));
+
+  const count = await rowBoxes(page).count();
+  let isFailing = true;
+  await page.route(/classSessions\.unpaid/, (route) =>
+    isFailing ? route.abort() : route.continue(),
+  );
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('visibilitychange')),
+  );
+  await expect(list(page).getByRole('alert')).toBeVisible();
+  await expect(rowBoxes(page)).toHaveCount(count);
+  await page.reload();
+  await expect(list(page).getByRole('alert')).toBeVisible();
+  const box = page.getByRole('status').filter({ hasText: '—' });
+  await expect(box).toBeVisible();
+  await expect(box).not.toContainText('$');
+  await expect(box).not.toContainText('clase');
+  isFailing = false;
+  await list(page).getByRole('button', { name: 'Reintentar' }).click();
+  await expect(list(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a teacher with no classes says so, and an unknown one does not exist', async ({
+  page,
+}) => {
+  const { id } = await makeTeacher(page);
+  await page.goto(`/profesores/${id}/pago`);
+  await expect(page.getByText('No tiene clases sin pagar.')).toBeVisible();
+  await expect(summary(page)).toContainText(money(0));
+  isRefusing = true;
+  await page.goto('/profesores/00000000-0000-4000-8000-000000000000/pago');
+  await expect(page.getByText('El profesor no existe.')).toBeVisible();
+});
+
+for (const colorScheme of themes)
+  test.describe(colorScheme, () => {
+    test.use({ colorScheme });
+
+    test('the page passes axe and does not scroll sideways', async ({
+      page,
+    }) => {
+      const { teacher } = await groupTeacher(page);
+      for (const size of [
+        { width: 1440, height: 900 },
+        { width: 320, height: 700 },
+      ]) {
+        await page.setViewportSize(size);
+        await page.goto(`/profesores/${teacher.id}/pago`);
+        await expect(rowBoxes(page).first()).toBeVisible();
+        await expect(summary(page)).toContainText('$');
+        await expectNoSidewaysScroll(page);
+        await expectAccessible(page);
+      }
+    });
+  });
+
+test('on a phone a focused checkbox is between the sticky head and the total', async ({
+  page,
+}) => {
+  const rows = manyComing(30);
+  await answer(page, 'classSessions.unpaid', rows, manyDates(30));
+  await page.setViewportSize({ width: 375, height: 600 });
+  const { id } = await dueTeacher(page);
+  await page.goto(`/profesores/${id}/pago`);
+  const total = summary(page);
+  await expect(rowBoxes(page)).toHaveCount(30);
+  await expect(total).toBeInViewport({ ratio: 1 });
+  expect(
+    await page
+      .locator('main')
+      .evaluate((main) => main.scrollHeight - main.clientHeight),
+  ).toBeGreaterThan(500);
+
+  /** The gap under the focused checkbox and over the total, and the gap under the head. */
+  const gaps = () =>
+    page.evaluate(() => {
+      const box = document.activeElement!.getBoundingClientRect();
+      const status = document.querySelector('[role=status]')!;
+      const head =
+        document.activeElement!.closest('section')!.firstElementChild!;
+      return {
+        total: status.parentElement!.getBoundingClientRect().top - box.bottom,
+        head: box.top - head.getBoundingClientRect().bottom,
+      };
+    });
+  await rowBoxes(page).first().focus();
+  for (let i = 0; i < 29; i++) {
+    await page.keyboard.press('Tab');
+    expect((await gaps()).total).toBeGreaterThanOrEqual(0);
+  }
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.press('Shift+Tab');
+    expect((await gaps()).head).toBeGreaterThanOrEqual(0);
+  }
+});
+
+test('the total stays in view at both sizes', async ({ page }) => {
+  await answer(page, 'classSessions.unpaid', manyComing(40), manyDates(40));
+  const { id } = await dueTeacher(page);
+  for (const size of [
+    { width: 375, height: 600 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(size);
+    await page.goto(`/profesores/${id}/pago`);
+    await expect(rowBoxes(page)).toHaveCount(40);
+    const main = page.locator('main');
+    expect(
+      await main.evaluate((el) => el.scrollHeight - el.clientHeight),
+    ).toBeGreaterThan(500);
+    await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await expect(summary(page)).toBeInViewport({ ratio: 1 });
+    await main.evaluate((el) => el.scrollTo(0, 0));
+    await expect(summary(page)).toBeInViewport({ ratio: 1 });
+  }
+});

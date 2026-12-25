@@ -17,6 +17,7 @@ const titles = {
   '/alumnos/zzz': 'Alumno',
   '/profesores': 'Profesores',
   '/profesores/zzz': 'Profesor',
+  '/profesores/zzz/pago': 'Profesor',
   '/precios/alumnos': 'Precios',
   '/precios/profesores': 'Precios',
   '/componentes': 'Componentes',

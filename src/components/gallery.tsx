@@ -301,6 +301,9 @@ function ChoicesDemo() {
         <Checkbox defaultChecked /> Clase del 24/12
       </Label>
       <Label>
+        <Checkbox checked="indeterminate" /> Diciembre
+      </Label>
+      <Label>
         <Checkbox disabled /> Clase ya pagada
       </Label>
       <RadioGroup defaultValue="pack" aria-label="Qué compra">

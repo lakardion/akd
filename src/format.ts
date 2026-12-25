@@ -96,6 +96,10 @@ export const addMonths = (month: string, by: number) => {
 export const fullName = (person: { name: string; lastName: string }) =>
   `${person.lastName} ${person.name}`;
 
+/** `1 clase` or `3 clases`. */
+export const classesText = (count: number) =>
+  count === 1 ? '1 clase' : `${count} clases`;
+
 /** How a payment was made. */
 export const methodLabels = { CASH: 'Efectivo', TRANSFER: 'Transferencia' };
 export type Method = keyof typeof methodLabels;

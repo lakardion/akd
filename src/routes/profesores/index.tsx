@@ -28,7 +28,7 @@ import {
 } from '../../components/teacher-actions.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Money, PersonName } from '../../components/values.tsx';
-import { fullName, matches } from '../../format.ts';
+import { classesText, fullName, matches } from '../../format.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
 const side = 'px-4 lg:px-6';
@@ -58,7 +58,7 @@ const Owed = ({ amount, classes }: { amount: string; classes: number }) => (
   <>
     <Money value={amount} />
     <span className="block text-sm font-normal text-muted-foreground">
-      {classes === 1 ? '1 clase' : `${classes} clases`}
+      {classesText(classes)}
     </span>
   </>
 );
