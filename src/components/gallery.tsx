@@ -13,6 +13,7 @@ import { ButtonLink } from './button-link.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
 import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
+import { MonthHistory } from './month-history.tsx';
 import { MonthPicker } from './month-picker.tsx';
 import { PageHeader } from './page-header.tsx';
 import {
@@ -322,6 +323,60 @@ function ChoicesDemo() {
   );
 }
 
+function HistoryDemo() {
+  const [month, setMonth] = useState('2026-12');
+  return (
+    <div className="w-full">
+      <MonthHistory
+        month={month}
+        onMonth={setMonth}
+        isFetching={false}
+        onRetry={() => undefined}
+        left={{ label: 'Usó', total: <Hours value="3" /> }}
+        right={{ label: 'Compró', total: <Hours value="8" /> }}
+        rows={[
+          {
+            id: 'coming',
+            date: instant('2026-12-28', '15:00'),
+            isComing: true,
+            title: 'Clase con Abril Acuña',
+            detail: '15:00 a 16:00',
+            left: (
+              <>
+                <Hours value="1" />
+                <span className="block text-sm">
+                  <DebtMark />
+                </span>
+              </>
+            ),
+          },
+          {
+            id: 'given',
+            date: instant('2026-12-22', '15:00'),
+            isComing: false,
+            title: 'Clase con Abril Acuña',
+            detail: '15:00 a 17:00',
+            left: <Hours value="2" />,
+          },
+          {
+            id: 'payment',
+            date: instant('2026-12-10', '15:00'),
+            isComing: false,
+            title: <strong>Cobro</strong>,
+            detail: 'Efectivo',
+            right: <Hours value="8" />,
+            action: (
+              <Button variant="outline" size="sm" className="mt-1.5">
+                Deshacer
+              </Button>
+            ),
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
 function ConfirmDemo({
   refuse,
   children,
@@ -498,6 +553,7 @@ export function Gallery() {
       </Part>
       <Part title="Estados">
         <ListParts />
+        <HistoryDemo />
         <SummaryStrip>
           <Fact label="Activos">24</Fact>
           <Fact

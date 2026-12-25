@@ -694,9 +694,87 @@ test('a month with none has its own address, and "Back" returns', async ({
   await history(page).getByRole('button', { name: 'Mes anterior' }).click();
   await history(page).getByRole('button', { name: 'Este mes' }).click();
   await expect(status).toHaveText(monthName(thisMonth()));
+  await expect(
+    history(page).getByRole('button', { name: 'Mes anterior' }),
+  ).toBeFocused();
   expect(new URL(page.url()).search).toBe('');
   await page.goto(`/alumnos/${id}?mes=2026-13`);
   await expect(status).toHaveText(monthName(thisMonth()));
+});
+
+/** Opens the page of a new student with a cobro of 1 h and one of 2 h, and gives the undo buttons. Each has its own name. */
+const openWithTwoPayments = async (page: Page) => {
+  const student = await makeStudent(page);
+  const rates = await read(page, 'rates.hourRates', { type: 'STUDENT' });
+  const rate = rates.find((row: { rate: string }) => Number(row.rate) > 0);
+  for (const hours of ['1', '2'])
+    await post(
+      page,
+      'payments.create',
+      {
+        studentId: student.id,
+        date: new Date().toISOString(),
+        paymentMethod: 'CASH',
+        purchase: { hourRateId: rate.id, hours },
+      },
+      ['date'],
+    );
+  await page.goto(`/alumnos/${student.id}`);
+  return history(page).getByRole('button', { name: /^Deshacer el cobro/ });
+};
+
+test('on a phone the month buttons stay in place when a month has fewer rows', async ({
+  page,
+}) => {
+  const debtor = await debtorWithComing(page);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto(`/alumnos/${debtor.id}`);
+  await expect(nextRegion(page).getByRole('listitem').first()).toBeVisible();
+  await expect(
+    history(page).getByRole('button', { name: 'Mes anterior' }),
+  ).toBeVisible();
+  await expect(history(page).getByText('Cargando')).toHaveCount(0);
+  await nextRegion(page).getByRole('link', { name: 'Ir al historial' }).click();
+  const next = history(page).getByRole('button', { name: 'Mes siguiente' });
+  const before = (await next.boundingBox())!.y;
+  const status = history(page)
+    .getByRole('group', { name: 'Mes' })
+    .getByRole('status');
+  for (const month of [1, 2]) {
+    await next.click();
+    await expect(status).toHaveText(monthName(addMonths(thisMonth(), month)));
+  }
+  await expect(history(page).getByText(/^No hay movimientos en/)).toBeVisible();
+  expect((await next.boundingBox())!.y).toBe(before);
+});
+
+test('after an undo the focus stays in the history', async ({ page }) => {
+  const undo = await openWithTwoPayments(page);
+  const dialog = page.getByRole('alertdialog');
+  for (const left of [1, 0]) {
+    await undo.first().click();
+    await dialog.getByRole('button', { name: 'Deshacer cobro' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(undo).toHaveCount(left);
+    await expect(page.locator('#historial:focus-within')).toHaveCount(1);
+  }
+});
+
+test('a second undo during the fade of the first stays open', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const undo = await openWithTwoPayments(page);
+  const label = (await undo.nth(1).getAttribute('aria-label'))!;
+  const value = label.replace(/^Deshacer el cobro de (.*) del .*$/, '$1');
+  await undo.first().click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Cancelar' })
+    .click();
+  await undo.nth(1).click();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('alertdialog')).toContainText(value);
 });
 
 test('on a phone the totals come first and each day shows once', async ({

@@ -78,11 +78,12 @@ export function PersonPage({
         </div>
       </div>
       {history && (
+        /** On a phone the section fills the screen: with fewer rows the page would get shorter, and the month buttons would move away under the finger. */
         <section
           id="historial"
           tabIndex={-1}
           aria-label="Historial"
-          className="min-w-0 scroll-mt-(--actions-height) outline-none max-lg:[&_button]:scroll-mt-(--actions-height)"
+          className="min-w-0 scroll-mt-(--actions-height) outline-none max-lg:min-h-dvh max-lg:[&_button]:scroll-mt-(--actions-height)"
         >
           {history}
         </section>
