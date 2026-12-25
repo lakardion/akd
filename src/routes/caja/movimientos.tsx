@@ -1,18 +1,32 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
-import { useRef } from 'react';
+import { Undo2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { z } from 'zod';
+import { ActionsMenu } from '../../components/actions-menu.tsx';
 import { Ledger, LedgerTotals, type Column } from '../../components/ledger.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
-import { ListSkeleton } from '../../components/person-list.tsx';
+import {
+  Filters,
+  ListSkeleton,
+  SearchField,
+} from '../../components/person-list.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
 import { Button } from '../../components/ui/button.tsx';
+import {
+  UndoPayment,
+  UndoTeacherPayment,
+} from '../../components/undo-payment.tsx';
 import { DateText, Money, PersonName } from '../../components/values.tsx';
 import {
   classesText,
+  fullName,
   hoursText,
   isoDay,
+  matches,
   methodLabels,
+  moneyText,
   monthName,
   thisMonth,
 } from '../../format.ts';
@@ -21,6 +35,13 @@ import { monthSearch } from '../../month.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
 const side = 'px-4 lg:px-6';
+
+const filters = {
+  todos: { label: 'Todos', is: () => true },
+  cobros: { label: 'Cobros', is: (m: Movement) => m.type === 'in' },
+  pagos: { label: 'Pagos', is: (m: Movement) => m.type === 'out' },
+};
+type Filter = keyof typeof filters;
 
 type Movement = inferRouterOutputs<AppRouter>['analytics']['movements'][number];
 
@@ -69,7 +90,7 @@ const totalOf = (
   };
 };
 
-const columns: Column<Movement>[] = [
+const columnsOf = (onUndo: (m: Movement) => void): Column<Movement>[] => [
   {
     head: 'Fecha',
     className:
@@ -92,7 +113,7 @@ const columns: Column<Movement>[] = [
   {
     head: 'Concepto',
     className:
-      'lg:w-28 min-[90rem]:w-44 max-lg:col-span-2 max-lg:col-start-1 max-lg:text-sm max-lg:text-muted-foreground',
+      'lg:w-28 min-[90rem]:w-44 max-lg:col-start-1 max-lg:text-sm max-lg:text-muted-foreground',
     cell: (m) => (
       <>
         <span className="lg:hidden">
@@ -128,22 +149,71 @@ const columns: Column<Movement>[] = [
   {
     head: 'Pago',
     className:
-      'lg:w-36 min-[90rem]:w-52 text-right max-lg:col-start-2 max-lg:row-start-1 max-lg:self-center',
+      'lg:w-32 min-[90rem]:w-52 text-right max-lg:col-start-2 max-lg:row-start-1 max-lg:self-center',
     cell: (m) => amountOf(m, 'out'),
+  },
+  {
+    head: 'Acciones',
+    isHeadHidden: true,
+    className: 'lg:w-14 lg:last:pr-2 max-lg:col-start-2 max-lg:row-start-2',
+    cell: (m) => {
+      const kind = m.type === 'in' ? 'cobro' : 'pago';
+      return (
+        <div className="flex justify-end max-lg:-mr-3">
+          <ActionsMenu
+            label={`Acciones del ${kind} de ${moneyText(m.value)} de ${fullName(m)}`}
+            actions={[
+              {
+                label: `Deshacer ${kind}`,
+                icon: <Undo2 aria-hidden />,
+                destructive: true,
+                onSelect: () => onUndo(m),
+              },
+            ]}
+          />
+        </div>
+      );
+    },
   },
 ];
 
 function Movements() {
   const sectionRef = useRef<HTMLElement>(null);
-  const { mes: month = thisMonth() } = Route.useSearch();
+  const {
+    mes: month = thisMonth(),
+    buscar = '',
+    filtro = 'todos',
+  } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const setMonth = (next: string) =>
-    void navigate({
-      search: { mes: next === thisMonth() ? undefined : next },
+  const setSearch = (
+    change: {
+      mes?: string;
+      buscar?: string;
+      filtro?: Exclude<Filter, 'todos'>;
+    },
+    replace = false,
+  ) =>
+    navigate({
+      search: (old) => ({ ...old, ...change }),
+      replace,
       resetScroll: false,
     });
+  const setMonth = (next: string) =>
+    void setSearch({ mes: next === thisMonth() ? undefined : next });
   const list = useQuery(trpc.analytics.movements.queryOptions({ month }));
   const rows = list.data;
+  const found = rows?.filter((m) => matches(fullName(m), buscar));
+  const shown = found?.filter(filters[filtro].is);
+  const [undoing, setUndoing] = useState<Movement>();
+  /** A dialog that fades out calls this after a newer one opened, so it clears only its own. */
+  const close = () => {
+    setUndoing((now) => (now === undoing ? undefined : now));
+    /** A write can take away the row that had the focus, and with no fade the dialog finds no other place for it. */
+    setTimeout(() => {
+      if (document.activeElement === document.body)
+        sectionRef.current?.focus({ preventScroll: true });
+    });
+  };
   return (
     <section
       ref={sectionRef}
@@ -178,6 +248,27 @@ function Movements() {
           </ErrorState>
         </div>
       )}
+      {rows && rows.length > 0 && (
+        <div className="flex flex-col gap-3 border-b px-4 py-3 lg:flex-row lg:items-center lg:px-6">
+          <SearchField
+            label="Buscar por nombre"
+            value={buscar}
+            onChange={(text) => setSearch({ buscar: text || undefined }, true)}
+          />
+          <Filters
+            label="Mostrar"
+            value={filtro}
+            onChange={(next) =>
+              setSearch({ filtro: next === 'todos' ? undefined : next })
+            }
+            items={(Object.keys(filters) as Filter[]).map((value) => ({
+              value,
+              label: filters[value].label,
+              count: found?.filter(filters[value].is).length,
+            }))}
+          />
+        </div>
+      )}
       {list.isPending && <ListSkeleton />}
       {rows?.length === 0 && (
         <div className={side}>
@@ -200,11 +291,50 @@ function Movements() {
           </EmptyState>
         </div>
       )}
-      {rows && rows.length > 0 && (
+      {rows && rows.length > 0 && shown?.length === 0 && (
+        <div className={side}>
+          <EmptyState
+            action={
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSearch({ buscar: undefined, filtro: undefined });
+                  sectionRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                Limpiar filtros
+              </Button>
+            }
+          >
+            Ningún movimiento coincide.
+          </EmptyState>
+        </div>
+      )}
+      {shown && shown.length > 0 && (
         <Ledger
           caption={`Movimientos de ${monthName(month)}, primero los últimos`}
-          columns={columns}
-          groups={groupsOf(rows)}
+          columns={columnsOf(setUndoing)}
+          groups={groupsOf(shown)}
+        />
+      )}
+      <p role="status" className="sr-only">
+        {shown &&
+          `${shown.length} ${shown.length === 1 ? 'movimiento' : 'movimientos'}`}
+      </p>
+      {undoing?.type === 'in' && (
+        <UndoPayment
+          key={undoing.id}
+          payment={undoing}
+          student={undoing}
+          onClose={close}
+        />
+      )}
+      {undoing?.type === 'out' && (
+        <UndoTeacherPayment
+          key={undoing.id}
+          payment={undoing}
+          teacher={undoing}
+          onClose={close}
         />
       )}
     </section>
@@ -212,6 +342,9 @@ function Movements() {
 }
 
 export const Route = createFileRoute('/caja/movimientos')({
-  validateSearch: monthSearch,
+  validateSearch: monthSearch.extend({
+    buscar: z.string().optional().catch(undefined),
+    filtro: z.enum(['cobros', 'pagos']).optional().catch(undefined),
+  }),
   component: Movements,
 });
