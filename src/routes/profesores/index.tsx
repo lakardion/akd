@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { z } from 'zod';
 import { ButtonLink } from '../../components/button-link.tsx';
 import {
+  Band,
   bodyCell,
   Fact,
   Filters,
@@ -13,6 +14,7 @@ import {
   ListHeader,
   ListSkeleton,
   SearchField,
+  SortButton,
   SummaryStrip,
 } from '../../components/person-list.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
@@ -45,6 +47,11 @@ const sumOf = (
   teachers: Teacher[] | undefined,
   key: 'givenAmount' | 'comingAmount',
 ) => teachers?.reduce((total, teacher) => total + Number(teacher[key]), 0);
+
+/** The larger amount first, then the more classes. */
+const byAmount = (a: Teacher, b: Teacher) =>
+  Number(b.givenAmount) - Number(a.givenAmount) ||
+  b.givenClasses - a.givenClasses;
 
 /** An amount with the number of classes under it. */
 const Owed = ({ amount, classes }: { amount: string; classes: number }) => (
@@ -161,10 +168,14 @@ function Teachers() {
   >();
   const listRef = useRef<HTMLElement>(null);
   const list = useQuery(trpc.teachers.list.queryOptions());
-  const { buscar = '', filtro = 'todos' } = Route.useSearch();
+  const { buscar = '', filtro = 'todos', orden } = Route.useSearch();
   const navigate = Route.useNavigate();
   const setSearch = (
-    change: { buscar?: string; filtro?: Exclude<Filter, 'todos'> },
+    change: {
+      buscar?: string;
+      filtro?: Exclude<Filter, 'todos'>;
+      orden?: 'monto';
+    },
     replace = false,
   ) =>
     navigate({
@@ -175,7 +186,8 @@ function Teachers() {
   const found = list.data?.filter((teacher) =>
     matches(fullName(teacher), buscar),
   );
-  const teachers = found?.filter(filters[filtro].is);
+  const shown = found?.filter(filters[filtro].is);
+  const teachers = orden ? shown?.toSorted(byAmount) : shown;
   const count = teachers?.length;
   const letters = initials(teachers ?? []);
   /** A dialog that fades out calls this after a newer one opened, so it clears only its own. */
@@ -280,47 +292,77 @@ function Teachers() {
           </div>
         )}
         {teachers && teachers.length > 0 && (
-          <table
-            role="table"
-            className="block w-full border-separate border-spacing-0 lg:table lg:table-fixed"
-          >
-            <caption className="sr-only">
-              Profesores, con lo que se les debe
-            </caption>
-            <thead role="rowgroup" className="hidden lg:table-header-group">
-              <tr role="row">
-                <td aria-hidden className={`${headCell} w-14`} />
-                <th role="columnheader" className={`${headCell} text-left`}>
-                  Profesor
-                </th>
-                <th
-                  role="columnheader"
-                  className={`${headCell} w-44 pr-4 text-right xl:w-52`}
-                >
-                  Se le debe
-                </th>
-                <th
-                  role="columnheader"
-                  className={`${headCell} w-44 pr-4 text-right xl:w-52`}
-                >
-                  Clases futuras
-                </th>
-                <th role="columnheader" className={`${headCell} w-36 xl:w-44`}>
-                  <span className="sr-only">Acciones</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup" className="block lg:table-row-group">
-              {teachers.map((teacher, i) => (
-                <TeacherRow
-                  key={teacher.id}
-                  teacher={teacher}
-                  letter={letters[i]!}
-                  onOpen={(type) => setOpen({ type, teacher })}
-                />
-              ))}
-            </tbody>
-          </table>
+          <>
+            <Band
+              sort="Mayor monto primero"
+              isOn={!!orden}
+              onSort={() => setSearch({ orden: orden ? undefined : 'monto' })}
+            >
+              Se les debe{' '}
+              <span className="block text-base font-bold">
+                <Money value={sumOf(list.data, 'givenAmount')} />
+              </span>
+            </Band>
+            <table
+              role="table"
+              className="block w-full border-separate border-spacing-0 lg:table lg:table-fixed"
+            >
+              <caption className="sr-only">
+                Profesores, con lo que se les debe
+              </caption>
+              <thead role="rowgroup" className="hidden lg:table-header-group">
+                <tr role="row">
+                  <td aria-hidden className={`${headCell} w-14`} />
+                  <th
+                    role="columnheader"
+                    aria-sort={orden ? undefined : 'ascending'}
+                    className={`${headCell} text-left`}
+                  >
+                    <SortButton
+                      isOn={!orden}
+                      onClick={() => setSearch({ orden: undefined })}
+                    >
+                      Profesor
+                    </SortButton>
+                  </th>
+                  <th
+                    role="columnheader"
+                    aria-sort={orden ? 'descending' : undefined}
+                    className={`${headCell} w-44 pr-4 text-right xl:w-52`}
+                  >
+                    <SortButton
+                      isOn={!!orden}
+                      onClick={() => setSearch({ orden: 'monto' })}
+                    >
+                      Se le debe
+                    </SortButton>
+                  </th>
+                  <th
+                    role="columnheader"
+                    className={`${headCell} w-44 pr-4 text-right xl:w-52`}
+                  >
+                    Clases futuras
+                  </th>
+                  <th
+                    role="columnheader"
+                    className={`${headCell} w-36 xl:w-44`}
+                  >
+                    <span className="sr-only">Acciones</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup" className="block lg:table-row-group">
+                {teachers.map((teacher, i) => (
+                  <TeacherRow
+                    key={teacher.id}
+                    teacher={teacher}
+                    letter={orden ? '' : letters[i]!}
+                    onOpen={(type) => setOpen({ type, teacher })}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </>
         )}
       </section>
       <p role="status" className="sr-only">
@@ -350,6 +392,7 @@ export const Route = createFileRoute('/profesores/')({
   validateSearch: z.object({
     buscar: z.string().optional().catch(undefined),
     filtro: z.enum(['por-pagar', 'inactivos']).optional().catch(undefined),
+    orden: z.enum(['monto']).optional().catch(undefined),
   }),
   component: Teachers,
 });
