@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  addMonths,
   day,
   fullName,
   hoursText,
@@ -71,6 +72,11 @@ const makeOut = (
   classCount: 1,
   ...extra,
 });
+/** The box of the strip that has `label`. */
+const totalOf = (page: Page, label: string) =>
+  regionOf(page)
+    .locator('dl > div')
+    .filter({ has: page.getByText(label, { exact: true }) });
 const hrefOf = (row: Row) =>
   `/${row.type === 'in' ? 'alumnos' : 'profesores'}/${row.personId}`;
 const rowOf = (page: Page, row: Row) =>
@@ -236,6 +242,92 @@ test('a row shows the person, the concept, the method and the amount', async ({
   expect(amountBox.y).toBeLessThan(conceptBox.y);
 });
 
+test('the strip of last month has the revenue and the pagos, side by side', async ({
+  page,
+}) => {
+  const lastMonth = addMonths(thisMonth(), -1);
+  const revenue = await read(page, 'analytics.revenue', { month: lastMonth });
+  const rows: Row[] = await read(page, 'analytics.movements', {
+    month: lastMonth,
+  });
+  const ins = rows.filter((row) => row.type === 'in');
+  const outs = rows.filter((row) => row.type === 'out');
+  expect(ins.length).toBeGreaterThan(0);
+  expect(outs.length).toBeGreaterThan(0);
+  const paid = outs.reduce((all, row) => all + Number(row.value), 0);
+  for (const size of [desktop, { width: 320, height: 700 }]) {
+    await page.setViewportSize(size);
+    await page.goto(`/caja/movimientos?mes=${lastMonth}`);
+    await expect(rowsOf(page)).toHaveCount(rows.length);
+    const cobros = totalOf(page, 'Cobros del mes');
+    const pagos = totalOf(page, 'Pagos del mes');
+    await expect(cobros).toContainText(money(revenue.value));
+    await expect(cobros).toContainText(
+      ins.length === 1 ? '1 cobro' : `${ins.length} cobros`,
+    );
+    await expect(pagos).toContainText(money(paid));
+    await expect(pagos).toContainText(
+      outs.length === 1 ? '1 pago' : `${outs.length} pagos`,
+    );
+    expect((await cobros.boundingBox())!.y).toBe(
+      (await pagos.boundingBox())!.y,
+    );
+  }
+});
+
+test('the strip says 1 cobro and 1 pago in the singular', async ({ page }) => {
+  const date = new Date().toISOString();
+  await answerWith(page, [
+    makeIn({ date, lastName: 'Sola' }),
+    makeOut({ date, lastName: 'Solo' }),
+  ]);
+  await page.setViewportSize(desktop);
+  await page.goto('/caja/movimientos');
+  await expect(
+    totalOf(page, 'Cobros del mes').getByText('1 cobro', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    totalOf(page, 'Pagos del mes').getByText('1 pago', { exact: true }),
+  ).toBeVisible();
+});
+
+test('the month is in the address and each month loads its own rows', async ({
+  page,
+}) => {
+  const lastMonth = addMonths(thisMonth(), -1);
+  const region = regionOf(page);
+  const picked = region.getByRole('group', { name: 'Mes' }).getByRole('status');
+  await answerWith(page, [
+    makeIn({ date: new Date().toISOString(), lastName: 'Hoy' }),
+  ]);
+  await page.setViewportSize(desktop);
+  await page.goto('/caja/movimientos');
+  await expect(rowsOf(page)).toHaveCount(1);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(listCall, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await region.getByRole('button', { name: 'Mes anterior' }).click();
+  await expect(page).toHaveURL(`/caja/movimientos?mes=${lastMonth}`);
+  await expect(picked).toHaveText(monthName(lastMonth));
+  await expect(
+    page.getByRole('link', { name: 'Movimientos', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(region.getByText('Cargando')).toHaveCount(1);
+  await expect(rowsOf(page)).toHaveCount(0);
+  release();
+  await expect(rowsOf(page)).toHaveCount(1);
+  await page.goBack();
+  await expect(page).toHaveURL('/caja/movimientos');
+  await expect(picked).toHaveText(monthName(thisMonth()));
+
+  await page.goto('/caja/movimientos?mes=2026-13');
+  await expect(picked).toHaveText(monthName(thisMonth()));
+  await expect(rowsOf(page)).toHaveCount(1);
+});
+
 test('the view shows its loading, its error and its empty state', async ({
   page,
 }) => {
@@ -249,6 +341,7 @@ test('the view shows its loading, its error and its empty state', async ({
   });
   await page.goto('/caja/movimientos');
   await expect(region.getByText('Cargando')).toHaveCount(1);
+  await expect(region.locator('dl').getByText('—')).toHaveCount(2);
   release();
   await expect(region.getByText('Cargando')).toHaveCount(0);
   await page.unroute(listCall);
@@ -258,6 +351,8 @@ test('the view shows its loading, its error and its empty state', async ({
   await expect(region.getByRole('alert')).toHaveText(
     'Algo salió mal. Probá de nuevo.',
   );
+  await expect(region.locator('dl')).toHaveCount(0);
+  await expect(region.getByRole('group', { name: 'Mes' })).toBeVisible();
   await page.unroute(listCall);
   await answerWith(page, [
     makeIn({ date: new Date().toISOString(), lastName: 'Vuelta' }),
@@ -274,6 +369,21 @@ test('the view shows its loading, its error and its empty state', async ({
     region.getByText(`No hay movimientos en ${monthName(thisMonth())}.`),
   ).toBeVisible();
   await expect(rowsOf(page)).toHaveCount(0);
+  await expect(region.locator('dl')).toHaveCount(0);
+  await expect(region.getByRole('button', { name: /^Ir a / })).toHaveCount(0);
+
+  const lastMonth = addMonths(thisMonth(), -1);
+  await page.goto(`/caja/movimientos?mes=${lastMonth}`);
+  await expect(
+    region.getByText(`No hay movimientos en ${monthName(lastMonth)}.`),
+  ).toBeVisible();
+  await region
+    .getByRole('button', { name: `Ir a ${monthName(thisMonth())}` })
+    .click();
+  await expect(page).toHaveURL('/caja/movimientos');
+  await expect(region).toBeFocused();
+  /** The page asks again for this month, and the test must not end in the middle of it. */
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 for (const colorScheme of themes)
@@ -288,11 +398,17 @@ for (const colorScheme of themes)
       makeOut({ date: today, lastName: 'Docente' }),
       makeIn({ date: daysAgo(2), lastName: 'Antigua', hours: '12.00' }),
     ]);
-    for (const width of [1440, 1024, 320]) {
-      await page.setViewportSize({ width, height: 700 });
-      await page.goto('/caja/movimientos');
-      await expect(rowOf(page, long).locator('a')).toBeVisible();
-      await expectAccessible(page, 'main');
-      await expectNoSidewaysScroll(page);
-    }
+    const lastMonth = addMonths(thisMonth(), -1);
+    for (const width of [1440, 1024, 320])
+      for (const path of [
+        '/caja/movimientos',
+        `/caja/movimientos?mes=${lastMonth}`,
+      ]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.goto(path);
+        await expect(rowOf(page, long).locator('a')).toBeVisible();
+        await expect(totalOf(page, 'Cobros del mes')).toBeVisible();
+        await expectAccessible(page, 'main');
+        await expectNoSidewaysScroll(page);
+      }
   });

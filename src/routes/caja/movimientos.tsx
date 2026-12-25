@@ -2,9 +2,11 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRef } from 'react';
-import { Ledger, type Column } from '../../components/ledger.tsx';
+import { Ledger, LedgerTotals, type Column } from '../../components/ledger.tsx';
+import { MonthPicker } from '../../components/month-picker.tsx';
 import { ListSkeleton } from '../../components/person-list.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
+import { Button } from '../../components/ui/button.tsx';
 import { DateText, Money, PersonName } from '../../components/values.tsx';
 import {
   classesText,
@@ -15,6 +17,7 @@ import {
   thisMonth,
 } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
+import { monthSearch } from '../../month.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
 const side = 'px-4 lg:px-6';
@@ -50,6 +53,21 @@ const amountOf = (m: Movement, type: Movement['type']) =>
       <Money value={m.value} />
     </span>
   );
+
+/** An item of the strip: the sum of the payments of one kind, and how many there are. */
+const totalOf = (
+  label: string,
+  rows: Movement[] | undefined,
+  type: Movement['type'],
+  one: string,
+) => {
+  const own = rows?.filter((m) => m.type === type);
+  return {
+    label,
+    value: own?.reduce((all, m) => all + Number(m.value), 0),
+    note: own && (own.length === 1 ? `1 ${one}` : `${own.length} ${one}s`),
+  };
+};
 
 const columns: Column<Movement>[] = [
   {
@@ -117,7 +135,13 @@ const columns: Column<Movement>[] = [
 
 function Movements() {
   const sectionRef = useRef<HTMLElement>(null);
-  const month = thisMonth();
+  const { mes: month = thisMonth() } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const setMonth = (next: string) =>
+    void navigate({
+      search: { mes: next === thisMonth() ? undefined : next },
+      resetScroll: false,
+    });
   const list = useQuery(trpc.analytics.movements.queryOptions({ month }));
   const rows = list.data;
   return (
@@ -127,6 +151,20 @@ function Movements() {
       aria-label="Movimientos"
       className="outline-none"
     >
+      <div className="lg:flex lg:border-b">
+        <div className="flex items-center justify-center px-4 py-3 max-lg:border-b lg:border-r lg:px-6">
+          <MonthPicker value={month} onChange={setMonth} />
+        </div>
+        {(list.isPending || (rows && rows.length > 0)) && (
+          <LedgerTotals
+            className="lg:border-b-0"
+            items={[
+              totalOf('Cobros del mes', rows, 'in', 'cobro'),
+              totalOf('Pagos del mes', rows, 'out', 'pago'),
+            ]}
+          />
+        )}
+      </div>
       {list.error && (
         <div className={side}>
           <ErrorState
@@ -143,7 +181,23 @@ function Movements() {
       {list.isPending && <ListSkeleton />}
       {rows?.length === 0 && (
         <div className={side}>
-          <EmptyState>No hay movimientos en {monthName(month)}.</EmptyState>
+          <EmptyState
+            action={
+              month !== thisMonth() && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    sectionRef.current?.focus({ preventScroll: true });
+                    setMonth(thisMonth());
+                  }}
+                >
+                  Ir a {monthName(thisMonth())}
+                </Button>
+              )
+            }
+          >
+            No hay movimientos en {monthName(month)}.
+          </EmptyState>
         </div>
       )}
       {rows && rows.length > 0 && (
@@ -158,5 +212,6 @@ function Movements() {
 }
 
 export const Route = createFileRoute('/caja/movimientos')({
+  validateSearch: monthSearch,
   component: Movements,
 });
