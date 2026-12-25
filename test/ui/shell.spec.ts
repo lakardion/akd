@@ -74,7 +74,7 @@ for (const colorScheme of themes)
         await page.setViewportSize(size);
         await open(page, '/nada');
         await expectAccessible(page);
-        /** Here one area is current. The old screen below the heading fails in dark mode. */
+        /** Here one area is current. */
         await open(page, '/alumnos');
         await expectAccessible(page, 'h1', 'nav');
       }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Student } from '../../src/components/student-actions.tsx';
-import { fullName } from '../../src/format.ts';
+import { fullName, hours, money, moneyText } from '../../src/format.ts';
 import { post, read, refuse } from './api.ts';
 import {
   expectAccessible,
@@ -36,9 +36,11 @@ async function makeStudent(page: Page) {
 }
 
 const rowOf = (page: Page, label: string) =>
-  page.getByRole('listitem').filter({
+  page.getByRole('row').filter({
     has: page.getByRole('link', { name: label, exact: true }),
   });
+const listOf = (page: Page) =>
+  page.getByRole('region', { name: 'Lista de alumnos' });
 const menuOf = (page: Page, label: string) =>
   page.getByRole('button', { name: `Acciones de ${label}` });
 
@@ -126,6 +128,7 @@ test('the delete dialog names the student, and a used student stays inactive', a
     page.getByText(`${label} ya no está entre los alumnos activos.`),
   ).toBeVisible();
   await expect(rowOf(page, label)).toHaveCount(0);
+  await expect(listOf(page)).toBeFocused();
   expect((await list(page)).some((student) => student.id === id)).toBe(false);
 
   const students = await list(page);
@@ -232,6 +235,140 @@ test('an edit has the values of the student and asks before it drops a change', 
   );
   expect((await single(page, student.id)).name).toBe('Cambio');
 });
+
+const rowOfId = (page: Page, id: string) =>
+  page
+    .getByRole('row')
+    .filter({ has: page.locator(`a[href="/alumnos/${id}"]`) });
+
+test('the bars of both sides share one scale and hide below 1280 px', async ({
+  page,
+}) => {
+  const students = await list(page);
+  const byDebt = [...students].sort((a, b) => +b.debtHours - +a.debtHours)[0]!;
+  const byFavor = [...students].sort((a, b) => +b.balance - +a.balance)[0]!;
+  const max = Math.max(+byDebt.debtHours, +byFavor.balance);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos');
+  for (const [student, own] of [
+    [byDebt, +byDebt.debtHours],
+    [byFavor, +byFavor.balance],
+  ] as const) {
+    const bar = rowOfId(page, student.id).locator('[data-slot=hour-bar]');
+    const box = (await bar.boundingBox())!;
+    expect(Math.abs(box.width - (own / max) * 88)).toBeLessThan(1);
+  }
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await expect(page.locator('[data-slot=hour-bar]').first()).toBeHidden();
+});
+
+test('a row shows what the student owes or has', async ({ page }) => {
+  const students = await list(page);
+  const debtor = students.find(
+    (s) => Number(s.debtHours) > 0 && Number(s.comingDebtAmount) > 0,
+  )!;
+  const saved = students.find(
+    (s) => Number(s.debtHours) === 0 && Number(s.balance) > 0,
+  )!;
+  const { label } = await makeStudent(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos');
+  const debtRow = rowOfId(page, debtor.id);
+  await expect(debtRow).toContainText(money(debtor.debtAmount));
+  await expect(
+    debtRow.getByRole('cell', { name: hours(debtor.debtHours), exact: true }),
+  ).toBeVisible();
+  await expect(debtRow).toContainText(
+    Number(debtor.comingDebtAmount) === Number(debtor.debtAmount)
+      ? 'todo de clases futuras'
+      : `${moneyText(debtor.comingDebtAmount)} de futuras`,
+  );
+  await expect(
+    rowOfId(page, saved.id).getByRole('cell', {
+      name: hours(saved.balance),
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(rowOf(page, label)).toContainText('Sin horas');
+});
+
+test('the list shows its error, its empty state and its rows', async ({
+  page,
+}) => {
+  const students = /students\.list/;
+  const region = listOf(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(students, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/alumnos');
+  await expect(region.getByText('Cargando')).toHaveCount(1);
+  release();
+  await expect(region.getByRole('row').nth(1)).toBeVisible();
+  await page.unroute(students);
+
+  await page.route(students, (route) => route.abort());
+  await page.goto('/alumnos');
+  await expect(region.getByRole('alert')).toHaveText(
+    'Algo salió mal. Probá de nuevo.',
+  );
+  await page.unroute(students);
+  await region.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(region.getByRole('row').nth(1)).toBeVisible();
+  await expect(region.getByRole('alert')).toHaveCount(0);
+  await expect(region).toBeFocused();
+
+  /** The call can travel in a batch, so only its own answer is empty. */
+  await page.route(students, async (route) => {
+    const response = await route.fetch();
+    const names = decodeURIComponent(
+      new URL(route.request().url()).pathname.split('/api/trpc/')[1]!,
+    ).split(',');
+    const body = await response.json();
+    body[names.indexOf('students.list')] = {
+      result: { data: { json: [] } },
+    };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/alumnos');
+  await expect(region.getByText('Todavía no hay alumnos.')).toBeVisible();
+  await expect(
+    region.getByRole('button', { name: 'Agregar alumno' }),
+  ).toBeVisible();
+});
+
+for (const colorScheme of themes)
+  test(`the list passes axe and fits 320 px with debtors and a long name, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    const debtor = (await list(page)).find((s) => Number(s.debtHours) > 0)!;
+    const lastName = `Larga${'x'.repeat(50)}`;
+    await post(page, 'students.create', {
+      name: 'Prueba',
+      lastName,
+      course: `Carrera${'y'.repeat(50)}`,
+    });
+    for (const width of [1440, 320])
+      for (const search of [debtor.lastName, lastName]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.goto('/alumnos');
+        await page
+          .getByRole('searchbox', { name: 'Buscar alumnos' })
+          .fill(search);
+        /** Rows exist, and the search already took the rest away. */
+        await expect
+          .poll(async () => {
+            const rows = await listOf(page).getByRole('row').count();
+            return rows > 0 && rows < 12;
+          })
+          .toBe(true);
+        await expectAccessible(page, '[aria-label="Lista de alumnos"]');
+        await expectNoSidewaysScroll(page);
+      }
+  });
 
 for (const colorScheme of themes)
   test(`the sheet, the menu and the dialog pass axe and fit 320 px, ${colorScheme}`, async ({
