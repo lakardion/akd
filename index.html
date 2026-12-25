@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>akd</title>
     <link rel="icon" href="/favicon.ico" />
+    <script>
+      /** Runs before the first paint. `src/theme.ts` stores the choice. */
+      (() => {
+        const system = matchMedia('(prefers-color-scheme: dark)');
+        const apply = () => {
+          const theme = localStorage.getItem('theme');
+          document.documentElement.classList.toggle(
+            'dark',
+            theme === 'dark' || (theme !== 'light' && system.matches),
+          );
+        };
+        apply();
+        system.addEventListener('change', apply);
+        addEventListener('storage', apply);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
