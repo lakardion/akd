@@ -161,6 +161,10 @@ export const classesText = (count: number) =>
 export const studentsText = (count: number) =>
   count === 1 ? '1 alumno' : `${count} alumnos`;
 
+/** `1 profesor` or `3 profesores`. */
+export const teachersText = (count: number) =>
+  count === 1 ? '1 profesor' : `${count} profesores`;
+
 /** How a payment was made. */
 export const methodLabels = { CASH: 'Efectivo', TRANSFER: 'Transferencia' };
 export type Method = keyof typeof methodLabels;

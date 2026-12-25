@@ -137,6 +137,8 @@ inZones('classesText has a singular', () => {
   assert.equal(format.classesText(0), '0 clases');
   assert.equal(format.studentsText(1), '1 alumno');
   assert.equal(format.studentsText(3), '3 alumnos');
+  assert.equal(format.teachersText(1), '1 profesor');
+  assert.equal(format.teachersText(3), '3 profesores');
 });
 
 inZones('classState rounds the end of a class to the minute', () => {
