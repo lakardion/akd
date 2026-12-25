@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { hours, instant, times } from '../../src/format.ts';
 import {
   answer,
@@ -242,3 +242,175 @@ for (const colorScheme of themes)
       await expectNoSidewaysScroll(page);
     }
   });
+
+/** The heads, today and the scroll of `main`, from the section "Horario". */
+const tops = (page: Page) =>
+  page.evaluate(() => {
+    const section = document.querySelector('section[aria-label=Horario]');
+    const rowBox = section?.querySelector(':scope > div[aria-hidden]');
+    const today = [...(section?.querySelectorAll('section') ?? [])].find(
+      (band) => band.getAttribute('aria-label')!.startsWith('jueves'),
+    );
+    if (!section || !rowBox || !today) return null;
+    const rect = (box: Element | null) => box!.getBoundingClientRect();
+    const main = document.querySelector('main')!;
+    const row = rect(rowBox);
+    return {
+      mainTop: rect(main).top,
+      scrolled: main.scrollTop,
+      headTop: rect(section.parentElement!.firstElementChild).top,
+      headBottom: rect(section.parentElement!.firstElementChild).bottom,
+      rowTop: row.top,
+      rowBottom: row.bottom,
+      todayTop: rect(today).top,
+    };
+  });
+/** The page head is at the top, the hours sit under it and today sits under the hours. */
+const expectOpenAtToday = (page: Page) =>
+  expect
+    .poll(async () => {
+      const t = await tops(page);
+      return (
+        t && [
+          Math.abs(t.headTop - t.mainTop) <= 1,
+          Math.abs(t.rowTop - t.headBottom) <= 1,
+          Math.abs(t.todayTop - t.rowBottom) <= 1,
+          t.scrolled > 0,
+        ]
+      );
+    })
+    .toEqual([true, true, true, true]);
+const scrollTop = (page: Page) =>
+  page.locator('main').evaluate((main) => main.scrollTop);
+const weekRows = () => [
+  makeRow(instant('2099-03-02', '09:00'), '1.00', [noDebt]),
+  ...thursday(),
+  makeRow(instant('2099-03-06', '10:00'), '1.00', [noDebt]),
+  makeRow(instant('2099-03-07', '10:00'), '1.00', [noDebt]),
+  makeRow(instant('2099-03-08', '10:00'), '1.00', [noDebt]),
+];
+
+test('the schedule opens at today with its heads in view, and "Lista" opens at its top', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await showRows(page, weekRows());
+  const listRows = Array.from({ length: 30 }, () =>
+    makeRow(instant('2099-03-05', '10:00'), '1.00', [noDebt]),
+  );
+  await answer(
+    page,
+    'classSessions.list',
+    { classSessions: listRows, nextCursor: null },
+    listRows.map((_, i) => `classSessions.${i}.date`),
+  );
+  await page.goto('/clases?vista=horario');
+  await expectOpenAtToday(page);
+
+  await page.getByRole('radio', { name: 'Lista' }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Lista de clases' })
+      .getByRole('row')
+      .nth(1),
+  ).toBeVisible();
+  expect(await scrollTop(page)).toBe(0);
+  await page.getByRole('radio', { name: 'Horario' }).click();
+  await expectOpenAtToday(page);
+
+  await page.locator('main').evaluate((main) => (main.scrollTop = 0));
+  await page.getByRole('link', { name: 'Alumnos', exact: true }).click();
+  await expect(page).toHaveURL(/\/alumnos/);
+  await page.route(/classSessions\.range/, () => {});
+  await page.goBack();
+  await expectOpenAtToday(page);
+});
+
+test('a link that a head covers comes out from under the heads on focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await showRows(page, weekRows());
+  await page.goto('/clases?vista=horario');
+  await expectOpenAtToday(page);
+  const link = bandOf(page, 'jueves').getByRole('link').first();
+  const { rowBottom } = (await tops(page))!;
+  const linkTop = () => link.evaluate((el) => el.getBoundingClientRect().top);
+  const by = (await linkTop()) - (rowBottom - 40);
+  await page.locator('main').evaluate((main, by) => (main.scrollTop += by), by);
+  await link.focus();
+  await expect
+    .poll(async () => Math.abs((await linkTop()) - rowBottom))
+    .toBeLessThanOrEqual(1);
+});
+
+test('the line of now stands at the time of day, and only today has it', async ({
+  page,
+}) => {
+  await showRows(page, thursday());
+  await page.goto('/clases?vista=horario');
+  const now = schedule(page).locator('[data-slot=now]');
+  await expect(now).toHaveCount(1);
+  await expect(bandOf(page, 'jueves').locator('[data-slot=now]')).toHaveCount(
+    1,
+  );
+  const link = bandOf(page, 'jueves').getByRole('link', { name: /En curso/ });
+  const [line, rule] = await Promise.all([
+    now.boundingBox(),
+    link.locator('[data-slot=class-rule]').boundingBox(),
+  ]);
+  expect(
+    Math.abs(line!.x + line!.width / 2 - (rule!.x + rule!.width / 2)),
+  ).toBeLessThanOrEqual(2);
+
+  await page.clock.setFixedTime(instant('2099-03-05', '03:00'));
+  await page.reload();
+  await expect(bandOf(page, 'jueves').getByRole('link')).toHaveCount(3);
+  await expect(now).toHaveCount(0);
+});
+
+test('the schedule follows the clock each minute', async ({ page }) => {
+  await page.clock.install({ time: new Date('2099-03-05T19:59:30-03:00') });
+  await showRows(page, thursday());
+  await page.goto('/clases?vista=horario');
+  const evening = bandOf(page, 'jueves').getByRole('link', { name: /20:00/ });
+  const line = schedule(page).locator('[data-slot=now]');
+  await expect(evening).toHaveAccessibleName(/Por dar/);
+  const before = (await line.boundingBox())!.x;
+  await page.clock.runFor('01:00');
+  await expect(evening).toHaveAccessibleName(/En curso/);
+  expect((await line.boundingBox())!.x).toBeGreaterThan(before);
+});
+
+for (const colorScheme of themes)
+  test(`the schedule shows a skeleton that fits 1024 px while the week loads, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.route(/classSessions\.range/, () => {});
+    await page.goto('/clases?vista=horario');
+    await expect(schedule(page).getByRole('status')).toContainText('Cargando');
+    await expect(
+      page.getByRole('region', { name: /\d de marzo, / }),
+    ).toHaveCount(0);
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });
+
+test('a failed load says so, and the retry keeps the focus in the schedule', async ({
+  page,
+}) => {
+  await showRows(page, thursday());
+  const abort = (route: Route) => route.abort();
+  await page.route(/classSessions\.range/, abort);
+  await page.goto('/clases?vista=horario');
+  const retry = schedule(page).getByRole('button', { name: 'Reintentar' });
+  await expect(schedule(page).getByRole('alert')).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.unroute(/classSessions\.range/, abort);
+  await retry.click();
+  await expect(bandOf(page, 'jueves').getByRole('link')).toHaveCount(3);
+  await expect(schedule(page)).toBeFocused();
+});

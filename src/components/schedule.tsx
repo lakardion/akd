@@ -1,7 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Lock } from 'lucide-react';
-import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import {
   classState,
   classesText,
@@ -16,8 +22,7 @@ import {
 import { addDays, axisOf, mondayOf, spanOf, stack } from '../schedule.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { ClassStudents, type ClassRow } from './class-list.tsx';
-import { ListSkeleton } from './person-list.tsx';
-import { ErrorState } from './states.tsx';
+import { Bone, ErrorState, Skeleton } from './states.tsx';
 import { PersonName, ClassRule } from './values.tsx';
 
 const wide = matchMedia('(min-width: 64rem)');
@@ -34,6 +39,12 @@ type Axis = ReturnType<typeof axisOf>;
 const minTextWidth = '10.75rem';
 /** The space under a class, in pixels. */
 const gap = 10;
+
+/** Keeps a target clear of the sticky page head and hour row. */
+const belowHeads = 'scroll-mt-[calc(var(--head-height)+2.25rem)]';
+
+/** The hour of Argentina now, as a number from 0 to 24. */
+const hourNow = () => spanOf({ date: new Date(), hours: '0' }).from;
 
 const hourLines = (axis: Axis) => ({
   backgroundImage:
@@ -82,7 +93,7 @@ function Entries({ rows, axis }: { rows: ClassRow[]; axis: Axis }) {
               search={(old) => ({ ...old, clase: row.id })}
               replace
               resetScroll={false}
-              className="group pointer-events-auto block"
+              className={`group pointer-events-auto block ${belowHeads}`}
               style={{
                 marginLeft: `min(${left}cqw, 100cqw - ${minTextWidth})`,
                 width: `max(${width}cqw, ${minTextWidth})`,
@@ -128,19 +139,23 @@ function Band({
   day,
   rows,
   axis,
+  todayRef,
 }: {
   day: string;
   rows: ClassRow[];
   axis: Axis;
+  todayRef: RefObject<HTMLElement | null>;
 }) {
   const isToday = day === isoDay();
+  const now = hourNow();
   const hourSum = rows.reduce((sum, row) => sum + Number(row.hours), 0);
   const weekday = weekdayName(instant(day));
   const number = Number(day.slice(8));
   return (
     <section
+      ref={isToday ? todayRef : undefined}
       aria-label={`${weekday} ${number} de ${monthName(day.slice(0, 7))}, ${classesText(rows.length)}`}
-      className={`grid grid-cols-[9rem_1fr] border-b ${isToday ? '[--band:var(--accent)]' : '[--band:var(--background)]'}`}
+      className={`grid grid-cols-[9rem_1fr] border-b ${belowHeads} ${isToday ? '[--band:var(--accent)]' : '[--band:var(--background)]'}`}
     >
       <div className="border-r-2 border-axis bg-(--band) py-3 pr-2 pl-6 text-sm text-muted-foreground">
         <h2 className="text-foreground">
@@ -168,7 +183,17 @@ function Band({
         )}
       </div>
       <div className="bg-(--band) pr-2 pl-2.5">
-        <div className="min-h-full pt-3 pb-9" style={hourLines(axis)}>
+        <div className="relative min-h-full pt-3 pb-9" style={hourLines(axis)}>
+          {isToday && now > axis.from && now < axis.to && (
+            <span
+              aria-hidden
+              data-slot="now"
+              className="absolute inset-y-0 w-0.5 bg-primary-edge"
+              style={{
+                left: `${((now - axis.from) / (axis.to - axis.from)) * 100}%`,
+              }}
+            />
+          )}
           <Entries rows={rows} axis={axis} />
         </div>
       </div>
@@ -176,8 +201,32 @@ function Band({
   );
 }
 
-/** The seven days of this week, each as a band with its classes on the hours of the day. */
-export function Schedule() {
+/** The rows of the schedule while the week loads. */
+const ScheduleSkeleton = () => (
+  <Skeleton>
+    <div className="h-9 border-b-2 border-axis bg-muted" />
+    {[2, 3, 2, 4, 2, 1, 1].map((count, i) => (
+      <div key={i} className="grid grid-cols-[9rem_1fr] border-b">
+        <div className="border-r-2 border-axis py-3 pl-6">
+          <Bone className="h-4 w-16" />
+          <Bone className="mt-2 h-7 w-9" />
+        </div>
+        <div className="flex h-36 gap-10 overflow-hidden p-3">
+          {Array.from({ length: count }, (_, j) => (
+            <div key={j} style={{ marginLeft: j ? 0 : i * 30 }}>
+              <Bone className="h-2 w-40" />
+              <Bone className="mt-2 h-4 w-32" />
+              <Bone className="mt-1.5 h-4 w-36" />
+            </div>
+          ))}
+        </div>
+      </div>
+    ))}
+  </Skeleton>
+);
+
+/** The seven days of this week, each as a band with its classes on the hours of the day. `focusSection` gets the focus back to the region when the load is tried again. */
+export function Schedule({ focusSection }: { focusSection: () => void }) {
   const monday = mondayOf(isoDay());
   const week = useQuery(
     trpc.classSessions.range.queryOptions({
@@ -185,11 +234,24 @@ export function Schedule() {
       to: instant(addDays(monday, 7)),
     }),
   );
+  const today = useRef<HTMLElement>(null);
+  const hasBands = week.data !== undefined;
+  /** The router scrolls when the page has rendered, so this comes a frame later and wins. */
+  useEffect(() => {
+    if (!hasBands) return;
+    const frame = requestAnimationFrame(() =>
+      today.current?.scrollIntoView({ block: 'start' }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [hasBands]);
   const error = week.error && (
     <div className="px-6">
       <ErrorState
         isRetrying={week.isFetching}
-        onRetry={() => void week.refetch()}
+        onRetry={() => {
+          focusSection();
+          void week.refetch();
+        }}
       >
         {errorText(week.error)}
       </ErrorState>
@@ -199,7 +261,7 @@ export function Schedule() {
     return (
       <>
         {error}
-        {week.isPending && <ListSkeleton />}
+        {week.isPending && <ScheduleSkeleton />}
       </>
     );
   /** The class of the Sunday before that ends after midnight is not in the week. */
@@ -211,7 +273,7 @@ export function Schedule() {
       {error}
       <div
         aria-hidden
-        className="grid h-9 grid-cols-[9rem_1fr] border-b-2 border-axis bg-muted text-sm font-semibold"
+        className="sticky top-(--head-height) z-2 grid h-9 grid-cols-[9rem_1fr] border-b-2 border-axis bg-muted text-sm font-semibold"
       >
         <span className="border-r-2 border-axis pl-6 leading-9">Día</span>
         <div className="pr-2 pl-2.5">
@@ -236,6 +298,7 @@ export function Schedule() {
             day={day}
             rows={rows.filter((row) => isoDay(row.date) === day)}
             axis={axis}
+            todayRef={today}
           />
         );
       })}

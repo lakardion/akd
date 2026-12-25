@@ -1,7 +1,13 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { createFileRoute, useRouter } from '@tanstack/react-router';
 import { cn } from 'cn';
-import { useRef, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { z } from 'zod';
 import { AddClass } from '../components/add-class.tsx';
 import {
@@ -56,6 +62,26 @@ function Classes() {
   /** A filter adds an entry, so "Back" brings the old one back. */
   const setFilters = (change: ClassFilterValue) =>
     navigate({ search: (old) => ({ ...old, ...change }), resetScroll: false });
+  /** Both views show states of the clock, so the page renders again each minute. */
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const interval = setInterval(tick, 60_000);
+    return () => clearInterval(interval);
+  }, []);
+  const headRef = useRef<HTMLDivElement>(null);
+  /** The schedule sticks its hours below the head, so it needs the height of the head. */
+  useLayoutEffect(() => {
+    const head = headRef.current!;
+    const measure = () =>
+      head.parentElement!.style.setProperty(
+        '--head-height',
+        `${head.getBoundingClientRect().height}px`,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(head);
+    return () => observer.disconnect();
+  }, []);
   const listRef = useRef<HTMLElement>(null);
   const focusList = () => listRef.current?.focus({ preventScroll: true });
   /** The element that had the focus can be gone, so the focus goes to the list unless the user moved it. */
@@ -100,7 +126,14 @@ function Classes() {
 
   return (
     <section className="flex w-full flex-col pb-4">
-      <div className={`${side} py-4`}>
+      <div
+        ref={headRef}
+        className={cn(
+          side,
+          'py-4',
+          isSchedule && 'sticky top-0 z-3 bg-background',
+        )}
+      >
         <PageHeader title="Clases">
           {/** One box in both views, so that the switch keeps the focus. */}
           <div className="contents lg:flex lg:grow lg:flex-wrap lg:items-center lg:gap-x-4 lg:gap-y-3">
@@ -115,7 +148,6 @@ function Classes() {
                       ...old,
                       vista: next === 'horario' ? 'horario' : undefined,
                     }),
-                    resetScroll: false,
                   })
                 }
               >
@@ -149,7 +181,7 @@ function Classes() {
         )}
       >
         {isSchedule ? (
-          <Schedule />
+          <Schedule focusSection={focusList} />
         ) : (
           <>
             <p role="status" className="sr-only">
