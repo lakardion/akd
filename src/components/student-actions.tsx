@@ -36,12 +36,14 @@ const fields = [
 /** The dialogs that the menu of a student can open. */
 export type StudentDialog = 'charge' | 'edit' | 'delete';
 
-/** The "⋯" menu of a student. The cobro, "Editar" and "Eliminar" open a dialog through `onOpen`. */
+/** The "⋯" menu of a student. The cobro, "Editar" and "Eliminar" open a dialog through `onOpen`. The page of the student has the cobro as a button, so `isPage` leaves it out. */
 export function StudentMenu({
   student,
+  isPage,
   onOpen,
 }: {
   student: Student;
+  isPage?: boolean;
   onOpen: (type: StudentDialog) => void;
 }) {
   const { mutateAsync } = useMutation(trpc.students.active.mutationOptions());
@@ -65,11 +67,15 @@ export function StudentMenu({
     <ActionsMenu
       label={`Acciones de ${name}`}
       actions={[
-        {
-          label: owes(student) ? 'Cobrar deuda' : 'Registrar cobro',
-          icon: <Banknote aria-hidden />,
-          onSelect: () => onOpen('charge'),
-        },
+        ...(isPage
+          ? []
+          : [
+              {
+                label: owes(student) ? 'Cobrar deuda' : 'Registrar cobro',
+                icon: <Banknote aria-hidden />,
+                onSelect: () => onOpen('charge'),
+              },
+            ]),
         {
           label: 'Editar',
           icon: <Pencil aria-hidden />,
@@ -173,14 +179,17 @@ export function StudentSheet({
 /**
  * The step before a delete. It is open from its mount, and `onClose` runs
  * after it faded out. The caller renders it outside the rows, because the row
- * goes away before the dialog does.
+ * goes away before the dialog does. `onDeleted` leaves the page, which
+ * unmounts the open dialog.
  */
 export function DeleteStudent({
   student,
   onClose,
+  onDeleted,
 }: {
   student: Student;
   onClose: () => void;
+  onDeleted?: () => void;
 }) {
   const [open, setOpen] = useState(true);
   const remove = useMutation(trpc.students.delete.mutationOptions());
@@ -212,8 +221,9 @@ export function DeleteStudent({
           { id: student.id },
           {
             onSuccess: () => {
-              setOpen(false);
               toast.success(`${name} ya no está entre los alumnos activos.`);
+              if (onDeleted) onDeleted();
+              else setOpen(false);
             },
           },
         )
