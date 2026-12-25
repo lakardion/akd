@@ -66,7 +66,7 @@ export function PersonPage({
             </div>
           )}
           {actions && (
-            <div className="sticky top-0 z-2 flex flex-wrap gap-2 border-t bg-accent px-4 py-3 lg:static lg:px-6 [&>[data-reason]]:order-last [&>[data-reason]]:basis-full [&>button]:grow [&>button]:px-2">
+            <div className="sticky top-0 z-2 flex flex-wrap gap-2 border-t bg-accent px-4 py-3 lg:static lg:px-6 [&>:is(a,button)]:grow [&>:is(a,button)]:px-2 [&>[data-reason]]:order-last [&>[data-reason]]:basis-full">
               {actions}
             </div>
           )}

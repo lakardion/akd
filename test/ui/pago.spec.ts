@@ -45,6 +45,7 @@ const summary = (page: Page) =>
 const lastMonth = addMonths(thisMonth(), -1);
 const payButton = (page: Page) =>
   page.getByRole('button', { name: 'Registrar pago' });
+const asking = (page: Page) => page.getByRole('alertdialog');
 const dayBox = (page: Page) =>
   page.getByRole('textbox', { name: 'Fecha del pago' });
 /** `20/mm/aaaa` of last month. */
@@ -340,6 +341,10 @@ for (const colorScheme of themes)
         await expect(page.getByText('Elegí al menos una clase.')).toBeVisible();
         await expectNoSidewaysScroll(page);
         await expectAccessible(page);
+        await page.getByRole('button', { name: 'Cancelar' }).click();
+        await expect(asking(page)).toBeVisible();
+        await expectNoSidewaysScroll(page);
+        await expectAccessible(page, '[role=alertdialog]');
       }
     });
   });
@@ -460,6 +465,111 @@ test('saving pays the chosen classes, goes to the history and can be undone', as
   await page.goto(`/profesores/${teacher.id}/pago`);
   await expect(rowBoxes(page).first()).toBeChecked();
   expect((await unpaidOf(page, teacher.id))[0]!.id).toBe(classId);
+});
+
+/** Opens the page with the link of the teacher page, so that "Back" is a step of the router. */
+async function openByLink(page: Page, teacherId: string) {
+  await page.goto(`/profesores/${teacherId}`);
+  await page.getByRole('link', { name: 'Registrar pago' }).click();
+  await expect(page).toHaveURL(`/profesores/${teacherId}/pago`);
+  await expect(rowBoxes(page).first()).toBeVisible();
+  await expect(summary(page)).toContainText('$');
+}
+
+test('a changed choice asks before it leaves, by "Back", the link or "Cancelar"', async ({
+  page,
+}) => {
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher.id);
+  await makeClass(page, teacher.id, '13:00');
+  const leaves = [
+    () => page.goBack(),
+    () => page.getByRole('link', { name: fullName(teacher) }).click(),
+    () => page.getByRole('button', { name: 'Cancelar' }).click(),
+  ];
+  for (const leave of leaves) {
+    await openByLink(page, teacher.id);
+    await rowBoxes(page).first().click();
+    await expect(summary(page)).toContainText(classesText(1));
+    await leave();
+    await expect(asking(page)).toContainText('El pago no se registró.');
+    await asking(page).getByRole('button', { name: 'Seguir editando' }).click();
+    await expect(asking(page)).toBeHidden();
+    await expect(page).toHaveURL(`/profesores/${teacher.id}/pago`);
+    await expect(rowBoxes(page).first()).not.toBeChecked();
+    await expect(rowBoxes(page).last()).toBeChecked();
+    await leave();
+    await asking(page)
+      .getByRole('button', { name: 'Descartar cambios' })
+      .click();
+    await expect(page).toHaveURL(`/profesores/${teacher.id}`);
+  }
+});
+
+test('a choice put back asks nothing, and another method or an empty day asks', async ({
+  page,
+}) => {
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher.id);
+  await openByLink(page, teacher.id);
+  const cancel = page.getByRole('button', { name: 'Cancelar' });
+  await rowBoxes(page).first().click();
+  await rowBoxes(page).first().click();
+  await page.getByRole('radio', { name: 'Transferencia' }).click();
+  await page.getByRole('radio', { name: 'Efectivo' }).click();
+  await cancel.click();
+  await expect(page).toHaveURL(`/profesores/${teacher.id}`);
+
+  await openByLink(page, teacher.id);
+  await page.getByRole('radio', { name: 'Transferencia' }).click();
+  await cancel.click();
+  await expect(asking(page)).toBeVisible();
+  await asking(page).getByRole('button', { name: 'Seguir editando' }).click();
+  await page.getByRole('radio', { name: 'Efectivo' }).click();
+  await dayBox(page).fill('');
+  await cancel.click();
+  await expect(asking(page)).toBeVisible();
+});
+
+test('during the save "Back" does nothing, and the page leaves with a fresh history', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher.id);
+  await openByLink(page, teacher.id);
+  await page.getByRole('radio', { name: 'Transferencia' }).click();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/teacherPayments\.create/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await payButton(page).click();
+  await expect(
+    page.getByRole('button', { name: 'Registrando…' }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(asking(page)).toHaveCount(0);
+  await expect(page).toHaveURL(`/profesores/${teacher.id}/pago`);
+
+  let releaseHistory = () => {};
+  const heldHistory = new Promise<void>(
+    (resolve) => (releaseHistory = resolve),
+  );
+  await page.route(/teachers\.history/, async (route) => {
+    await heldHistory;
+    await route.continue();
+  });
+  release();
+  await expect(page.getByText(/^Pagaste /)).toBeVisible();
+  await expect(page).toHaveURL(`/profesores/${teacher.id}`);
+  await expect(asking(page)).toHaveCount(0);
+  const history = page.locator('#historial');
+  await expect(history).toContainText('Cargando');
+  await expect(history).not.toContainText('Sin pagar');
+  releaseHistory();
+  await expect(history).toContainText('Transferencia · 1 clase');
 });
 
 test.describe('far from Argentina', () => {

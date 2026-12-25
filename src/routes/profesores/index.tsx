@@ -125,7 +125,7 @@ function TeacherRow({
         <span className="flex items-center justify-end gap-1 max-lg:[&_button]:scroll-mt-20">
           {hasUnpaid(teacher) && (
             <ButtonLink
-              to="/profesores/$id"
+              to="/profesores/$id/pago"
               params={{ id: teacher.id }}
               variant="outline"
               size="sm"

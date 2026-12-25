@@ -59,17 +59,15 @@ test('the given and the coming amounts add up to the unpaid classes', async ({
   await expect(amounts.nth(1)).toHaveText(money(teacher.comingAmount));
 });
 
-test('"Registrar pago" opens the payment, and an inactive teacher with only coming classes can be paid', async ({
+test('"Registrar pago" is a link to the payment page, and an inactive teacher with only coming classes can be paid', async ({
   page,
 }) => {
   const teacher = (await list(page)).find((t) => t.givenClasses > 0)!;
   await page.goto(`/profesores/${teacher.id}`);
   const pane = paneOf(page);
-  await pane.getByRole('button', { name: 'Registrar pago' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Registrar pago' });
-  await expect(dialog.getByRole('checkbox').first()).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
+  await pane.getByRole('link', { name: 'Registrar pago' }).click();
+  await expect(page).toHaveURL(`/profesores/${teacher.id}/pago`);
+  await page.goBack();
 
   const coming = {
     ...teacher,
@@ -82,12 +80,29 @@ test('"Registrar pago" opens the payment, and an inactive teacher with only comi
   };
   await answer(page, 'teachers.single', coming);
   await page.reload();
-  await expect(
-    pane.getByRole('button', { name: 'Registrar pago' }),
-  ).toBeEnabled();
-  await expect(
-    pane.getByRole('button', { name: 'Agregar clase' }),
-  ).toBeDisabled();
+  const pay = pane.getByRole('link', { name: 'Registrar pago' });
+  const add = pane.getByRole('button', { name: 'Agregar clase' });
+  await expect(pay).toBeVisible();
+  await expect(add).toBeDisabled();
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 320, height: 700 },
+  ]) {
+    await page.setViewportSize(size);
+    const [a, b] = [await pay.boundingBox(), await add.boundingBox()];
+    expect(a!.y).toBe(b!.y);
+    expect(a!.height).toBe(b!.height);
+    /** Both grow, so together they fill the bar between its paddings. */
+    const bar = await pay.locator('..').evaluate((el) => {
+      const { paddingLeft, paddingRight } = getComputedStyle(el);
+      return (
+        el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+      );
+    });
+    expect(Math.abs(b!.x + b!.width - a!.x - bar)).toBeLessThan(1);
+    expect(b!.x - a!.x - a!.width).toBe(8);
+    expect(a!.width).toBeGreaterThan(bar / 2 - 20);
+  }
 });
 
 test('on a phone an inactive teacher shows both reasons below the buttons', async ({
