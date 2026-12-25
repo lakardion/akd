@@ -1,4 +1,3 @@
-import { Decimal } from 'decimal.js';
 import { sql, type Kysely, type RawBuilder, type Updateable } from 'kysely';
 import { z } from 'zod';
 import type { Database, TeacherTable } from '../db/schema.ts';
@@ -9,11 +8,11 @@ import {
   inMonth,
   isBeforeThisMonth,
   isGiven,
-  month,
   nameContains,
   plain,
   searchText,
 } from './queries.ts';
+import { month } from '../../month.ts';
 import { procedure, router } from './trpc.ts';
 
 const teacherInput = z.strictObject({
@@ -120,11 +119,7 @@ export const teachersRouter = router({
       .where('teacher.id', '=', input.id)
       .executeTakeFirst();
     if (!teacher) throw refuse('El profesor no existe.');
-    const amountOwed = Decimal.add(
-      teacher.givenAmount,
-      teacher.comingAmount,
-    ).toFixed(2);
-    return { ...teacher, amountOwed };
+    return teacher;
   }),
   history: procedure
     .input(z.strictObject({ teacherId: z.uuid(), month }))

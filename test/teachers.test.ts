@@ -44,8 +44,10 @@ async function paymentOf(teacherId: string, date: string) {
   return id;
 }
 
-const owed = async (id: string) =>
-  (await api.teachers.single({ id })).amountOwed;
+const owed = async (id: string) => {
+  const { givenAmount, comingAmount } = await api.teachers.single({ id });
+  return (Number(givenAmount) + Number(comingAmount)).toFixed(2);
+};
 
 test('16c: a teacher with a class becomes inactive and keeps the amount owed', async () => {
   const id = await addTeacher();
@@ -53,7 +55,7 @@ test('16c: a teacher with a class becomes inactive and keeps the amount owed', a
   await api.teachers.delete({ id });
   const teacher = await api.teachers.single({ id });
   assert.equal(teacher.isActive, false);
-  assert.equal(teacher.amountOwed, '1000.00');
+  assert.equal(await owed(id), '1000.00');
 });
 
 test('a teacher with only a payment becomes inactive', async () => {

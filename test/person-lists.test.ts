@@ -174,9 +174,7 @@ test('the lists match single and the unpaid classes', async () => {
     const unpaid = await api.classSessions.unpaid({ teacherId: row.id });
     const total = unpaid.reduce((sum, c) => sum + Number(c.total), 0);
     assert.equal(Number(row.givenAmount) + Number(row.comingAmount), total);
-    const { amountOwed, ...single } = await api.teachers.single({ id: row.id });
-    assert.equal(Number(amountOwed), total);
-    assert.deepEqual(single, row);
+    assert.deepEqual(await api.teachers.single({ id: row.id }), row);
   }
   for (const row of students)
     assert.deepEqual(await api.students.single({ id: row.id }), row);

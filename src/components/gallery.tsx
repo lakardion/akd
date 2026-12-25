@@ -52,6 +52,7 @@ import {
 import { RadioGroup, RadioGroupItem } from './ui/radio-group.tsx';
 import { Separator } from './ui/separator.tsx';
 import { toast } from './ui/toast.tsx';
+import { UndoButton } from './undo-payment.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.tsx';
 import {
   DateText,
@@ -366,9 +367,10 @@ function HistoryDemo() {
             detail: 'Efectivo',
             right: <Hours value="8" />,
             action: (
-              <Button variant="outline" size="sm" className="mt-1.5">
-                Deshacer
-              </Button>
+              <UndoButton
+                label="Deshacer el cobro de 8 horas"
+                onClick={() => {}}
+              />
             ),
           },
         ]}
