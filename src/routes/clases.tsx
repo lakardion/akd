@@ -1,8 +1,13 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { createFileRoute, useRouter } from '@tanstack/react-router';
+import { cn } from 'cn';
 import { useRef, useState } from 'react';
 import { z } from 'zod';
 import { AddClass } from '../components/add-class.tsx';
+import {
+  ClassFilters,
+  type ClassFilterValue,
+} from '../components/class-filters.tsx';
 import { ClassDetail, DeleteClass } from '../components/class-detail.tsx';
 import { ClassSheet } from '../components/class-sheet.tsx';
 import {
@@ -22,16 +27,27 @@ import { errorText, queryClient, trpc } from '../trpc.ts';
 const side = 'px-4 lg:px-6';
 
 function Classes() {
-  const { clase } = Route.useSearch();
+  const { clase, profesor, alumno, pago } = Route.useSearch();
   const navigate = Route.useNavigate();
   const router = useRouter();
   const list = useInfiniteQuery(
     trpc.classSessions.list.infiniteQueryOptions(
-      {},
-      { getNextPageParam: (page) => page.nextCursor },
+      {
+        teacherId: profesor,
+        studentId: alumno,
+        paid: pago && pago === 'pagada',
+      },
+      {
+        getNextPageParam: (page) => page.nextCursor,
+        placeholderData: keepPreviousData,
+      },
     ),
   );
   const classes = list.data?.pages.flatMap((page) => page.classSessions);
+  const hasFilter = Boolean(profesor || alumno || pago);
+  /** A filter adds an entry, so "Back" brings the old one back. */
+  const setFilters = (change: ClassFilterValue) =>
+    navigate({ search: (old) => ({ ...old, ...change }), resetScroll: false });
   const listRef = useRef<HTMLElement>(null);
   const focusList = () => listRef.current?.focus({ preventScroll: true });
   /** The element that had the focus can be gone, so the focus goes to the list unless the user moved it. */
@@ -81,14 +97,22 @@ function Classes() {
           <AddClass />
         </PageHeader>
       </div>
+      <div className={`${side} pb-4`}>
+        <ClassFilters
+          value={{ profesor, alumno, pago }}
+          onChange={(change) => void setFilters(change)}
+        />
+      </div>
       <section
         ref={listRef}
         tabIndex={-1}
         aria-label="Lista de clases"
-        className="outline-none"
+        className={cn('outline-none', list.isPlaceholderData && 'opacity-60')}
       >
         <p role="status" className="sr-only">
-          {classes && `${classesText(classes.length)} en la lista`}
+          {classes &&
+            !list.isPlaceholderData &&
+            `${classesText(classes.length)} en la lista`}
         </p>
         {list.error && !list.isFetchNextPageError && (
           <div className={side}>
@@ -106,9 +130,32 @@ function Classes() {
         {list.isPending && <ListSkeleton />}
         {classes?.length === 0 && (
           <div className={side}>
-            <EmptyState action={<AddClass />}>
-              Todavía no hay clases.
-            </EmptyState>
+            {/** The button stays until its click ends, because the press itself can drop the student filter. */}
+            {hasFilter || list.isPlaceholderData ? (
+              <EmptyState
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      focusList();
+                      void setFilters({
+                        profesor: undefined,
+                        alumno: undefined,
+                        pago: undefined,
+                      });
+                    }}
+                  >
+                    Limpiar filtros
+                  </Button>
+                }
+              >
+                Ninguna clase coincide con los filtros.
+              </EmptyState>
+            ) : (
+              <EmptyState action={<AddClass />}>
+                Todavía no hay clases.
+              </EmptyState>
+            )}
           </div>
         )}
         {classes && classes.length > 0 && (
@@ -133,11 +180,14 @@ function Classes() {
             )}
           </div>
         )}
-        {!list.hasNextPage && classes && classes.length > 0 && (
-          <p className="px-4 pt-4 text-center text-muted-foreground">
-            No hay más clases.
-          </p>
-        )}
+        {!list.hasNextPage &&
+          !list.isPlaceholderData &&
+          classes &&
+          classes.length > 0 && (
+            <p className="px-4 pt-4 text-center text-muted-foreground">
+              No hay más clases.
+            </p>
+          )}
       </section>
       {open?.type === 'delete' ? (
         <DeleteClass
@@ -177,6 +227,11 @@ function Classes() {
 }
 
 export const Route = createFileRoute('/clases')({
-  validateSearch: z.object({ clase: z.uuid().optional().catch(undefined) }),
+  validateSearch: z.object({
+    clase: z.uuid().optional().catch(undefined),
+    profesor: z.uuid().optional().catch(undefined),
+    alumno: z.uuid().optional().catch(undefined),
+    pago: z.enum(['pagada', 'impaga']).optional().catch(undefined),
+  }),
   component: Classes,
 });

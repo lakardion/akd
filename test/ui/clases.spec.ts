@@ -11,6 +11,7 @@ import {
 import {
   answer,
   makeClass,
+  makeStudent,
   makeTeacher,
   post,
   read,
@@ -25,7 +26,13 @@ import {
 
 /** A computer outside Argentina must still see the hour of Argentina. */
 test.use({ timezoneId: 'Asia/Tokyo' });
-failOnPageFailures();
+let isRefusing = false;
+test.beforeEach(() => {
+  isRefusing = false;
+});
+failOnPageFailures(
+  (response) => isRefusing && /students\.single/.test(response.url()),
+);
 
 const rows = (page: Page) => page.locator('tbody tr');
 const listOf = (page: Page) =>
@@ -497,7 +504,7 @@ test('"Duplicar" works by keyboard, and "Ver clase" opens the copy', async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   const teacher = await makeTeacher(page);
   const { id } = await makeClass(page, teacher, undefined, june);
-  await page.goto('/clases');
+  await page.goto(`/clases?profesor=${teacher.id}`);
   const row = rowOf(page, teacher);
   await expect(row).toBeVisible();
   await choose(page, row, 1);
@@ -528,7 +535,8 @@ test('"Duplicar" works by keyboard, and "Ver clase" opens the copy', async ({
   const created = classes.classSessions.find(
     (c: { id: string }) => c.id !== id,
   );
-  await expect(page).toHaveURL(new RegExp(`clase=${created.id}`));
+  /** The copy can be out of the filter, so the link drops it. */
+  await expect(page).toHaveURL(new RegExp(`/clases\\?clase=${created.id}$`));
   await remove(page, id);
   await remove(page, created.id);
 });
@@ -658,3 +666,345 @@ test('the latest press wins when a slow read of "Editar" answers late', async ({
   await remove(page, first.id);
   await remove(page, second.id);
 });
+
+type Row = {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  teacherLastName: string;
+  students: { id: string; name: string; lastName: string }[];
+};
+type Input = { teacherId?: string; studentId?: string; paid?: boolean };
+
+const teacherField = (page: Page) =>
+  page.getByRole('combobox', { name: 'Profesor', exact: true });
+const studentField = (page: Page) =>
+  page.getByRole('combobox', { name: 'Alumno', exact: true });
+const payField = (page: Page) =>
+  page.getByRole('combobox', { name: 'Pago al profesor', exact: true });
+const searchOf = (page: Page) => new URL(page.url()).search;
+const historyLength = (page: Page) => page.evaluate(() => history.length);
+
+const shownIds = (page: Page) =>
+  rows(page).evaluateAll((trs) =>
+    trs.map((tr) =>
+      new URL(tr.querySelector('a')!.href).searchParams.get('clase'),
+    ),
+  );
+const idsOf = async (page: Page, input: object = {}) =>
+  ((await read(page, 'classSessions.list', input)).classSessions as Row[]).map(
+    (row) => row.id,
+  );
+const expectShown = async (page: Page, input?: Input) =>
+  expect.poll(() => shownIds(page)).toEqual(await idsOf(page, input));
+
+/** An unpaid class that has a student. */
+const unpaidWithStudent = async (page: Page) => {
+  const { classSessions } = await read(page, 'classSessions.list', {
+    paid: false,
+  });
+  /** The demo data has two people with one name. */
+  const names = ((await read(page, 'students.list')) as Row['students']).map(
+    fullName,
+  );
+  const unique = (student: Row['students'][number]) =>
+    names.filter((name) => name === fullName(student)).length === 1;
+  for (const row of classSessions as Row[]) {
+    const student = row.students.find(unique);
+    if (student) return { teacherId: row.teacherId, student };
+  }
+  throw new Error('No unpaid class has a student with a unique name.');
+};
+
+/** Holds the next calls of the list until `release` runs. */
+const holdList = async (page: Page) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(listCall, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  return release;
+};
+
+test('each filter narrows the list as the API does', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { teacherId, student } = await unpaidWithStudent(page);
+  await page.goto('/clases');
+  await expect(rows(page).first()).toBeVisible();
+  await teacherField(page).selectOption(teacherId);
+  await expect(page).toHaveURL(new RegExp(`profesor=${teacherId}`));
+  await expectShown(page, { teacherId });
+  await payField(page).selectOption('impaga');
+  await expect(page).toHaveURL(/pago=impaga/);
+  await expectShown(page, { teacherId, paid: false });
+  await studentField(page).fill(student.lastName);
+  await page.getByRole('option', { name: fullName(student) }).click();
+  await expect(page).toHaveURL(new RegExp(`alumno=${student.id}`));
+  await expectShown(page, { teacherId, paid: false, studentId: student.id });
+  await page.goto('/clases?pago=pagada');
+  await expect(payField(page)).toHaveValue('pagada');
+  await expectShown(page, { paid: true });
+});
+
+test('"Cargar más" keeps the order with a filter, and "Back" and the close of the detail keep the filter', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { classSessions } = await read(page, 'classSessions.list', {});
+  let teacherId = '';
+  let first: { classSessions: Row[]; nextCursor: number | null } | undefined;
+  for (const id of new Set((classSessions as Row[]).map((c) => c.teacherId))) {
+    first = await read(page, 'classSessions.list', { teacherId: id });
+    if (first!.nextCursor) {
+      teacherId = id;
+      break;
+    }
+  }
+  expect(teacherId).not.toBe('');
+  const second = await read(page, 'classSessions.list', {
+    teacherId,
+    cursor: first!.nextCursor,
+  });
+  const expected = [...first!.classSessions, ...second.classSessions].map(
+    (row: Row) => row.id,
+  );
+  await page.goto(`/clases?profesor=${teacherId}`);
+  await expect(rows(page)).toHaveCount(first!.classSessions.length);
+  await listOf(page).getByRole('button', { name: 'Cargar más' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => shownIds(page)).toEqual(expected);
+  await rows(page).first().getByRole('link').click();
+  await expect(page).toHaveURL(/clase=/);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(new RegExp(`\\?profesor=${teacherId}$`));
+  await page.getByRole('link', { name: 'Alumnos' }).click();
+  await expect(page).toHaveURL(/\/alumnos/);
+  await page.locator('a[href^="/alumnos/"]').first().click();
+  await expect(page).toHaveURL(/\/alumnos\/./);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/alumnos$/);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`\\?profesor=${teacherId}$`));
+  await expect(teacherField(page)).toHaveValue(teacherId);
+  await expect.poll(() => shownIds(page)).toEqual(expected);
+});
+
+test('with no match it says so, and "Limpiar filtros" keeps the text until every class comes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const teacher = await makeTeacher(page);
+  await page.goto(`/clases?profesor=${teacher.id}`);
+  await expect(
+    page.getByText('Ninguna clase coincide con los filtros.'),
+  ).toBeVisible();
+  const release = await holdList(page);
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect(
+    page.getByText('Ninguna clase coincide con los filtros.'),
+  ).toBeVisible();
+  await expect(page.getByText('Todavía no hay clases.')).toHaveCount(0);
+  release();
+  await expect(rows(page).first()).toBeVisible();
+  await expectShown(page);
+  await expect(listOf(page)).toBeFocused();
+  await expect(page).toHaveURL(/\/clases$/);
+});
+
+test('a mouse press on "Limpiar filtros" while somebody types in "Alumno" still clears the filters', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const teacher = await makeTeacher(page);
+  const student = await makeStudent(page);
+  await page.goto(`/clases?profesor=${teacher.id}&alumno=${student.id}`);
+  const clear = page.getByRole('button', { name: 'Limpiar filtros' });
+  await expect(clear).toBeVisible();
+  await expect(studentField(page)).toHaveValue(student.label);
+  await studentField(page).pressSequentially('q');
+  const box = (await clear.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page).toHaveURL((url) => !url.searchParams.has('alumno'));
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/clases$/);
+  await expectShown(page);
+});
+
+test('the old rows are dimmed while a new filter loads, with no end text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const teacher = await makeTeacher(page);
+  const { id } = await makeClass(page, teacher, undefined, june);
+  await page.goto('/clases');
+  await expect(rows(page)).toHaveCount(15);
+  await expect(listOf(page)).toHaveCSS('opacity', '1');
+  const release = await holdList(page);
+  await teacherField(page).selectOption(teacher.id);
+  await expect(listOf(page)).toHaveCSS('opacity', '0.6');
+  await expect(rows(page)).toHaveCount(15);
+  await expect(listOf(page).getByText('No hay más clases.')).toHaveCount(0);
+  await expect(
+    listOf(page).getByRole('button', { name: 'Cargar más' }),
+  ).toHaveCount(0);
+  release();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(listOf(page)).toHaveCSS('opacity', '1');
+  await expect(listOf(page).getByText('No hay más clases.')).toBeVisible();
+  await remove(page, id);
+});
+
+test('an inactive teacher and student can still be chosen', async ({
+  page,
+}) => {
+  const teacher = await makeTeacher(page);
+  const student = await makeStudent(page);
+  await post(page, 'teachers.active', { id: teacher.id, isActive: false });
+  await post(page, 'students.active', { id: student.id, isActive: false });
+  await page.goto('/clases');
+  await expect(
+    teacherField(page).getByRole('option', {
+      name: `${teacher.label} (inactivo)`,
+    }),
+  ).toHaveCount(1);
+  await studentField(page).fill(student.lastName);
+  await expect(page.getByRole('option', { name: student.label })).toBeVisible();
+});
+
+test('a bad address shows every class with empty filters', async ({ page }) => {
+  await page.goto('/clases?profesor=x&alumno=x&pago=x');
+  await expectShown(page);
+  await expect(teacherField(page)).toHaveValue('');
+  await expect(studentField(page)).toHaveValue('');
+  await expect(payField(page)).toHaveValue('');
+});
+
+test('an unknown teacher and student say so, and "Limpiar filtros" takes them away', async ({
+  page,
+}) => {
+  isRefusing = true;
+  const id = crypto.randomUUID();
+  await page.goto(`/clases?profesor=${id}&alumno=${id}`);
+  await expect(teacherField(page).locator('option:checked')).toHaveText(
+    'Profesor desconocido',
+  );
+  await expect(page.getByText('Alumno desconocido.')).toBeVisible();
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect(page.getByText('Alumno desconocido.')).toHaveCount(0);
+  await expect(teacherField(page)).toHaveValue('');
+  expect(searchOf(page)).toBe('');
+});
+
+test('a failed list of teachers shows an error under the field, and "Reintentar" loads it', async ({
+  page,
+}) => {
+  const { classSessions } = await read(page, 'classSessions.list', {});
+  const row = (classSessions as Row[])[0]!;
+  const student = await makeStudent(page);
+  let isDown = true;
+  await page.route(/teachers\.list/, (route) =>
+    isDown ? route.abort() : route.continue(),
+  );
+  await page.route(/students\.single/, (route) => route.abort());
+  await page.goto(`/clases?profesor=${row.teacherId}&alumno=${student.id}`);
+  /** The list of classes can fail with the teachers, in one batch, so the error is looked for in the box of the field. */
+  const box = page
+    .getByRole('group')
+    .filter({ has: teacherField(page) })
+    .locator('..');
+  await expect(box.getByRole('alert')).toHaveText(failedText);
+  await expect(
+    page
+      .getByRole('group')
+      .filter({ has: studentField(page) })
+      .first(),
+  ).toContainText(failedText);
+  await expect(teacherField(page).locator('option:checked')).toHaveText(
+    'Profesor desconocido',
+  );
+  isDown = false;
+  await box.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(teacherField(page).locator('option:checked')).toHaveText(
+    fullName({ name: row.teacherName, lastName: row.teacherLastName }),
+  );
+  await expect(teacherField(page)).toBeFocused();
+});
+
+test('the student field follows the address, and typing without a choice drops the filter', async ({
+  page,
+}) => {
+  const [a, b] = [await makeStudent(page), await makeStudent(page)] as [
+    Person,
+    Person,
+  ];
+  await page.goto(`/clases?alumno=${a.id}`);
+  const field = studentField(page);
+  await expect(field).toHaveValue(a.label);
+  const length = await historyLength(page);
+  await field.pressSequentially('x');
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue(a.label);
+  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+  expect(await historyLength(page)).toBe(length);
+
+  await field.fill(b.lastName);
+  await page.getByRole('option', { name: b.label }).click();
+  await expect(page).toHaveURL((url) => url.search === `?alumno=${b.id}`);
+  await expect(field).toHaveValue(b.label);
+  expect(await historyLength(page)).toBe(length + 1);
+  /** "Back" brings A in while somebody types, so Escape must not bring B back. */
+  await field.pressSequentially('x');
+  const answered = page.waitForResponse(/students\.single/);
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+  await answered;
+  /** The placeholder says "Cargando…" until A is in the field. */
+  await expect(field).toHaveAttribute('placeholder', 'Buscar alumno');
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue(a.label);
+  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+
+  await field.fill('zzz');
+  await page.keyboard.press('Tab');
+  await expect(field).toHaveValue('');
+  await expect(page).toHaveURL((url) => url.search === '');
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+  await expect(field).toHaveValue(a.label);
+
+  await field.fill(b.lastName);
+  await expect(page.getByRole('option', { name: b.label })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`alumno=${b.id}`));
+  await expect(field).toHaveValue(b.label);
+});
+
+for (const colorScheme of themes)
+  test(`the filters pass axe and fit 1440 and 320 px, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    const { teacherId, student } = await unpaidWithStudent(page);
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      isRefusing = false;
+      await page.goto(
+        `/clases?profesor=${teacherId}&alumno=${student.id}&pago=impaga`,
+      );
+      await expect(rows(page).first()).toBeVisible();
+      await expect(studentField(page)).toHaveValue(fullName(student));
+      await expectAccessible(page);
+      await expectNoSidewaysScroll(page);
+      isRefusing = true;
+      await page.goto(`/clases?alumno=${crypto.randomUUID()}`);
+      await expect(page.getByText('Alumno desconocido.')).toBeVisible();
+      await expect(
+        page.getByText('Ninguna clase coincide con los filtros.'),
+      ).toBeVisible();
+      await expectAccessible(page);
+      await expectNoSidewaysScroll(page);
+    }
+  });
