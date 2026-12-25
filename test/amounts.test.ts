@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { asTyped, hours, price, rate, typed } from '../src/amounts.ts';
+import { asTyped, hours, price, product, rate, typed } from '../src/amounts.ts';
 
 test('a typed amount can have a comma and spaces', () => {
   assert.equal(typed(price).parse(' 1500,5 '), '1500.5');
@@ -38,4 +38,11 @@ test('a stored amount shows as a person would type it', () => {
   assert.equal(asTyped('1.50'), '1,5');
   assert.equal(asTyped('21350.50'), '21350,5');
   assert.equal(asTyped('8.00'), '8');
+});
+
+test('a product rounds half up to 2 places, as the ledger does', () => {
+  assert.equal(product('1.15', '100'), 115);
+  assert.equal(product('0.05', '0.10'), 0.01);
+  assert.equal(product('1.50', '7400', 3), 33300);
+  assert.equal(product('1.5', '1000.55'), 1500.83);
 });

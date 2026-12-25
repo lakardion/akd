@@ -32,3 +32,12 @@ export const typed = (amount: z.ZodString, missing = 'Requerido') =>
 /** The text that a person would type for a stored amount. */
 export const asTyped = (amount: string) =>
   String(Number(amount)).replace('.', ',');
+
+/**
+ * `a` times `b` times `count`, rounded half up to 2 places as the ledger does.
+ * It counts in whole hundredths, because `1.15 * 100` is not exact.
+ */
+export const product = (a: string, b: string, count = 1) =>
+  Math.round(
+    (Math.round(Number(a) * 100) * Math.round(Number(b) * 100) * count) / 100,
+  ) / 100;

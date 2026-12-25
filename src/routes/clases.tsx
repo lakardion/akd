@@ -1,27 +1,19 @@
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { format } from 'date-fns';
 import { Lock, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { AddClass } from '../components/add-class.tsx';
 import { IconButton, PillButton } from '../components/button.tsx';
-import { ClassForm } from '../components/class-form.tsx';
+import { ClassSheet } from '../components/class-sheet.tsx';
 import { ConfirmForm } from '../components/confirm-form.tsx';
 import { ValidationError } from '../components/form/validation-error.tsx';
 import { Modal } from '../components/modal.tsx';
 import { PageHeader } from '../components/page-header.tsx';
 import { Spinner } from '../components/spinner.tsx';
-import { errorText, trpc } from '../trpc.ts';
-
-/** With `gcTime` 0 the form never opens with the values before the last edit. */
-function EditClass({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data, error } = useQuery(
-    trpc.classSessions.detail.queryOptions({ id }, { gcTime: 0 }),
-  );
-  if (!data && error) return <ValidationError message={errorText(error)} />;
-  if (!data) return <Spinner />;
-  return <ClassForm source={{ type: 'edit', from: data }} onClose={onClose} />;
-}
+import { toast } from '../components/ui/toast.tsx';
+import type { ClassFormSource } from '../components/use-class-form.ts';
+import { errorText, queryClient, trpc } from '../trpc.ts';
 
 function DeleteClass({ id, onClose }: { id: string; onClose: () => void }) {
   const remove = useMutation(trpc.classSessions.delete.mutationOptions());
@@ -36,16 +28,10 @@ function DeleteClass({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-const titles = {
-  edit: 'Editar clase',
-  delete: '¿Eliminar clase?',
-};
+type Dialog = ClassFormSource | { type: 'delete'; id: string };
 
 function Classes() {
-  const [dialog, setDialog] = useState<{
-    type: 'edit' | 'delete';
-    id: string;
-  }>();
+  const [dialog, setDialog] = useState<Dialog>();
   const list = useInfiniteQuery(
     trpc.classSessions.all.infiniteQueryOptions(
       {},
@@ -53,7 +39,23 @@ function Classes() {
     ),
   );
   const classes = list.data?.pages.flatMap((page) => page.classSessions);
-  const close = () => setDialog(undefined);
+  /** A dialog that fades out never clears the next one. */
+  const close = () => setDialog((now) => (now === dialog ? undefined : now));
+  /**
+   * The class is read before the sheet opens, so the sheet does not read this
+   * query, which its own save changes. A slow answer does not replace a dialog
+   * that this page opened meanwhile.
+   */
+  const openEdit = async (id: string) => {
+    try {
+      const from = await queryClient.query(
+        trpc.classSessions.detail.queryOptions({ id }, { gcTime: 0 }),
+      );
+      setDialog((now) => now ?? { type: 'edit', from });
+    } catch (error) {
+      toast.error(errorText(error) ?? '', { duration: Infinity });
+    }
+  };
 
   return (
     <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
@@ -88,7 +90,7 @@ function Classes() {
                     <IconButton
                       label={`Editar la clase del ${start}`}
                       disabled={locked}
-                      onClick={() => setDialog({ type: 'edit', id })}
+                      onClick={() => void openEdit(id)}
                     >
                       <Pencil size={20} />
                     </IconButton>
@@ -117,15 +119,13 @@ function Classes() {
           </PillButton>
         )}
       </div>
-      {dialog && (
-        <Modal title={titles[dialog.type]} onClose={close}>
-          {dialog.type === 'edit' && (
-            <EditClass id={dialog.id} onClose={close} />
-          )}
-          {dialog.type === 'delete' && (
-            <DeleteClass id={dialog.id} onClose={close} />
-          )}
+      {dialog?.type === 'delete' && (
+        <Modal title="¿Eliminar clase?" onClose={close}>
+          <DeleteClass id={dialog.id} onClose={close} />
         </Modal>
+      )}
+      {dialog && dialog.type !== 'delete' && (
+        <ClassSheet source={dialog} onClose={close} />
       )}
     </section>
   );
