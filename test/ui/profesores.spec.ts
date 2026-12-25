@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Teacher } from '../../src/components/teacher-actions.tsx';
-import { fullName, money } from '../../src/format.ts';
+import { fullName, matches, money } from '../../src/format.ts';
 import { answer, makeTeacher, post, read, refuse } from './api.ts';
 import {
   expectAccessible,
@@ -46,6 +46,29 @@ const classesText = (amount: string, classes: number) =>
 const menuOf = (page: Page, label: string) =>
   page.getByRole('button', { name: `Acciones de ${label}` });
 
+const searchOf = (page: Page) =>
+  page.getByRole('searchbox', { name: 'Buscar profesores' });
+/** The value of one total of the strip. */
+const factOf = (page: Page, label: string) =>
+  listOf(page)
+    .locator('dl > div')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .locator('dd');
+const filtersOf = (page: Page) =>
+  page.getByRole('radiogroup', { name: 'Filtrar profesores' });
+const filterOf = (page: Page, name: string) =>
+  filtersOf(page).getByRole('radio', { name });
+/** The rule of "Por pagar": a class was given and is not paid. */
+const isOwed = (teacher: Teacher) => teacher.givenClasses > 0;
+/** A teacher of `is` with a name that no other has. */
+const uniqueOf = (teachers: Teacher[], is: (teacher: Teacher) => boolean) =>
+  teachers.find(
+    (teacher) =>
+      is(teacher) &&
+      teachers.filter((other) => fullName(other) === fullName(teacher))
+        .length === 1,
+  )!;
+
 async function chooseAction(page: Page, label: string, action: string) {
   await page.goto('/profesores');
   await menuOf(page, label).click();
@@ -81,13 +104,7 @@ test('the delete dialog names the teacher, and a used teacher stays inactive', a
   expect((await list(page)).some((teacher) => teacher.id === id)).toBe(false);
 
   const teachers = await list(page);
-  const used = teachers.find(
-    (teacher) =>
-      teacher.isActive &&
-      Number(teacher.givenClasses) > 0 &&
-      teachers.filter((other) => fullName(other) === fullName(teacher))
-        .length === 1,
-  )!;
+  const used = uniqueOf(teachers, (t) => t.isActive && isOwed(t));
   await chooseAction(page, fullName(used), 'Eliminar');
   await dialog.getByRole('button', { name: 'Eliminar profesor' }).click();
   await expect(dialog).toBeHidden();
@@ -187,9 +204,7 @@ for (const colorScheme of themes)
       await page.keyboard.press('Escape');
       await expect(sheet).toBeHidden();
 
-      await page
-        .getByRole('searchbox', { name: 'Buscar profesores' })
-        .fill(label);
+      await searchOf(page).fill(label);
       await menuOf(page, label).click();
       await expectAccessible(page, '[role=menu]');
       await expectNoSidewaysScroll(page);
@@ -269,6 +284,8 @@ test('a teacher with only coming classes and one with one given class show "Paga
   await expect(
     page.getByRole('link', { name: 'Pagar a Beta Dos' }),
   ).toBeVisible();
+  await expect(filterOf(page, 'Por pagar')).toHaveText(/^Por pagar 1$/);
+  await expect(factOf(page, 'Por pagar')).toHaveText('1');
 });
 
 test('"Pagar" is on the rows with unpaid classes, and it opens the teacher', async ({
@@ -294,12 +311,7 @@ test('on a phone the payment is in the menu', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto('/profesores');
   const teachers = await list(page);
-  const payer = teachers.find(
-    (teacher) =>
-      hasUnpaid(teacher) &&
-      teachers.filter((other) => fullName(other) === fullName(teacher))
-        .length === 1,
-  )!;
+  const payer = uniqueOf(teachers, hasUnpaid);
   await expect(rowOfId(page, payer.id)).toBeVisible();
   await expect(
     listOf(page).getByRole('link', { name: /^Pagar a / }),
@@ -333,6 +345,14 @@ test('the list shows its loading, its error and its empty states', async ({
   });
   await page.goto('/profesores');
   await expect(region.getByText('Cargando')).toHaveCount(1);
+  for (const label of [
+    'Activos',
+    'Por pagar',
+    'Se les debe, clases dadas',
+    'Clases futuras',
+  ])
+    await expect(factOf(page, label)).toHaveText('—');
+  await expect(filtersOf(page).getByRole('radio')).toHaveText([/—/, /—/, /—/]);
   release();
   await expect(rowsOf(page).first()).toBeVisible();
   await page.unroute(listCall);
@@ -349,12 +369,8 @@ test('the list shows its loading, its error and its empty states', async ({
   await expect(region).toBeFocused();
 
   const teachers = await list(page);
-  const one = teachers.find(
-    (teacher) =>
-      teachers.filter((other) => fullName(other) === fullName(teacher))
-        .length === 1,
-  )!;
-  const search = page.getByRole('searchbox', { name: 'Buscar profesores' });
+  const one = uniqueOf(teachers, () => true);
+  const search = searchOf(page);
   await search.fill(fullName(one));
   await expect(rowsOf(page)).toHaveCount(1);
   await expect(rowOf(page, fullName(one))).toBeVisible();
@@ -386,8 +402,186 @@ test('the list shows its loading, its error and its empty states', async ({
   ).toBeVisible();
 });
 
+test('the strip shows the whole academy, whatever the search', async ({
+  page,
+}) => {
+  const teachers = await list(page);
+  const sum = (key: 'givenAmount' | 'comingAmount') =>
+    teachers.reduce((total, teacher) => total + Number(teacher[key]), 0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const query of ['', '?buscar=qqqqqq', '?filtro=inactivos']) {
+    await page.goto(`/profesores${query}`);
+    for (const [label, text] of [
+      ['Activos', teachers.filter((t) => t.isActive).length],
+      ['Por pagar', teachers.filter(isOwed).length],
+      ['Se les debe, clases dadas', money(sum('givenAmount'))],
+      ['Clases futuras', money(sum('comingAmount'))],
+    ] as const)
+      await expect(factOf(page, label)).toHaveText(String(text));
+  }
+});
+
+test('each filter counts the rows that it shows', async ({ page }) => {
+  const all = await list(page);
+  const conditions: [string, (t: Teacher) => boolean][] = [
+    ['Todos', () => true],
+    ['Por pagar', isOwed],
+    ['Inactivos', (t) => !t.isActive],
+  ];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const search of ['', all[0]!.lastName]) {
+    await page.goto('/profesores');
+    await searchOf(page).fill(search);
+    const found = all.filter((t) => matches(fullName(t), search));
+    for (const [name, is] of conditions) {
+      const count = found.filter(is).length;
+      await expect(filterOf(page, name)).toHaveText(
+        new RegExp(`^${name} ${count}$`),
+      );
+      await filterOf(page, name).click();
+      await expect(rowsOf(page)).toHaveCount(count);
+    }
+  }
+});
+
+test('an inactive teacher who is owed shows under "Por pagar" and "Inactivos"', async ({
+  page,
+}) => {
+  const owed = (await list(page)).find((t) => !t.isActive && isOwed(t));
+  expect(owed).toBeDefined();
+  for (const filtro of ['por-pagar', 'inactivos']) {
+    await page.goto(`/profesores?filtro=${filtro}`);
+    await expect(rowOfId(page, owed!.id)).toBeVisible();
+  }
+});
+
+test('"Back" from a teacher keeps the search and the filter', async ({
+  page,
+}) => {
+  const teachers = await list(page);
+  const owed = uniqueOf(teachers, isOwed);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/profesores');
+  await searchOf(page).fill(owed.lastName);
+  await filterOf(page, 'Por pagar').click();
+  await expect(page).toHaveURL(/filtro=por-pagar/);
+  await expect(rowsOf(page)).toHaveCount(
+    teachers.filter((t) => isOwed(t) && matches(fullName(t), owed.lastName))
+      .length,
+  );
+  const names = await rowsOf(page).allTextContents();
+  const ids = await idsOf(page);
+  await page.getByRole('link', { name: fullName(owed), exact: true }).click();
+  await expect(page).toHaveURL(`/profesores/${owed.id}`);
+  await page.goBack();
+  await expect(searchOf(page)).toHaveValue(owed.lastName);
+  await expect(filterOf(page, 'Por pagar')).toBeChecked();
+  await expect(rowsOf(page)).toHaveText(names);
+  expect(await idsOf(page)).toEqual(ids);
+});
+
+test('a typed search replaces its entry and a filter adds one', async ({
+  page,
+}) => {
+  const surname = (await list(page))[0]!.lastName.slice(0, 3);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/clases');
+  await page.getByRole('link', { name: 'Profesores', exact: true }).click();
+  await searchOf(page).pressSequentially(surname);
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get('buscar'))
+    .toBe(surname);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/clases$/);
+  await page.goForward();
+  await searchOf(page).fill(surname);
+  await filterOf(page, 'Por pagar').click();
+  await expect(page).toHaveURL(/filtro=por-pagar/);
+  await page.goBack();
+  await expect(searchOf(page)).toHaveValue(surname);
+  await expect
+    .poll(() => new URL(page.url()).search)
+    .toBe(`?buscar=${surname}`);
+});
+
+test('a bad address shows every teacher', async ({ page }) => {
+  const all = await list(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/profesores?buscar=1&filtro=zzz');
+  await expect(filterOf(page, 'Todos')).toBeChecked();
+  await expect(searchOf(page)).toHaveValue('');
+  await expect(rowsOf(page)).toHaveCount(all.length);
+});
+
+test('"Limpiar filtros" brings every row back', async ({ page }) => {
+  const all = await list(page);
+  const search = 'x'.repeat(60);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/profesores?filtro=inactivos');
+  await searchOf(page).fill(search);
+  await expect(
+    page.getByText(`No hay profesores con “${search}”.`),
+  ).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect(rowsOf(page)).toHaveCount(all.length);
+  await expect(searchOf(page)).toHaveValue('');
+  await expect(listOf(page)).toBeFocused();
+  expect(new URL(page.url()).search).toBe('');
+
+  await answer(page, 'teachers.list', [all.find((t) => t.isActive)!]);
+  await page.goto('/profesores?filtro=inactivos');
+  await expect(
+    page.getByText('No hay profesores en este filtro.'),
+  ).toBeVisible();
+});
+
+test('the status text counts the rows of the list', async ({ page }) => {
+  const teachers = await list(page);
+  const status = page.locator('p[role=status]');
+  await page.goto('/profesores');
+  await expect(status).toHaveText(`${teachers.length} profesores en la lista`);
+  await searchOf(page).fill(fullName(uniqueOf(teachers, () => true)));
+  await expect(status).toHaveText('1 profesor en la lista');
+});
+
+test('a focused link and menu button stay below the search field on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 500 });
+  await page.goto('/profesores');
+  const row = rowsOf(page).first();
+  const bar = searchOf(page).locator('xpath=../..');
+  for (const target of [row.locator('a').first(), row.getByRole('button')]) {
+    await expect(target).toBeVisible();
+    /** The target is fully inside `main` and behind the search field when it gets the focus. */
+    await page.evaluate(
+      ([el, field]) => {
+        document.querySelector('main')!.scrollTop +=
+          el!.getBoundingClientRect().top - field!.getBoundingClientRect().top;
+      },
+      [await target.elementHandle(), await bar.elementHandle()],
+    );
+    const [before, field] = await Promise.all([
+      target.boundingBox(),
+      bar.boundingBox(),
+    ]);
+    expect(before!.y).toBeLessThan(field!.y + field!.height);
+    await target.focus();
+    await expect
+      .poll(async () => {
+        const [box, field] = await Promise.all([
+          target.boundingBox(),
+          bar.boundingBox(),
+        ]);
+        return box!.y - (field!.y + field!.height) >= 0;
+      })
+      .toBe(true);
+  }
+});
+
 for (const colorScheme of themes)
-  test(`the list passes axe and fits 320 px with a long name, ${colorScheme}`, async ({
+  test(`the list passes axe and fits 320 px, filtered and with a long name, ${colorScheme}`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme });
@@ -395,11 +589,16 @@ for (const colorScheme of themes)
       name: 'Prueba',
       lastName: `Larga${'x'.repeat(50)}`,
     });
-    for (const width of [1440, 320]) {
-      await page.setViewportSize({ width, height: 700 });
-      await page.goto('/profesores');
-      await expect(rowsOf(page).first()).toBeVisible();
-      await expectAccessible(page, '[aria-label="Lista de profesores"]');
-      await expectNoSidewaysScroll(page);
-    }
+    for (const width of [1440, 320])
+      for (const query of ['', 'filtro=por-pagar', 'buscar=zzzz']) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.goto(`/profesores?${query}`);
+        await expect(
+          query === 'buscar=zzzz'
+            ? page.getByText('No hay profesores con “zzzz”.')
+            : rowsOf(page).first(),
+        ).toBeVisible();
+        await expectAccessible(page, 'main');
+        await expectNoSidewaysScroll(page);
+      }
   });

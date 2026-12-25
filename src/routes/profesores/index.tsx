@@ -1,15 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { z } from 'zod';
 import { ButtonLink } from '../../components/button-link.tsx';
-import { PageHeader } from '../../components/page-header.tsx';
 import {
   bodyCell,
+  Fact,
+  Filters,
   headCell,
   initials,
+  ListHeader,
   ListSkeleton,
+  SearchField,
+  SummaryStrip,
 } from '../../components/person-list.tsx';
-import { SearchInput } from '../../components/search-input.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
 import {
   hasUnpaid,
@@ -25,6 +30,21 @@ import { fullName, matches } from '../../format.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
 const side = 'px-4 lg:px-6';
+
+/** Whether the teacher is owed for a class that was already given. */
+const isOwed = (teacher: Teacher) => teacher.givenClasses > 0;
+
+const filters = {
+  todos: { label: 'Todos', is: () => true },
+  'por-pagar': { label: 'Por pagar', is: isOwed },
+  inactivos: { label: 'Inactivos', is: (t: Teacher) => !t.isActive },
+};
+type Filter = keyof typeof filters;
+
+const sumOf = (
+  teachers: Teacher[] | undefined,
+  key: 'givenAmount' | 'comingAmount',
+) => teachers?.reduce((total, teacher) => total + Number(teacher[key]), 0);
 
 /** An amount with the number of classes under it. */
 const Owed = ({ amount, classes }: { amount: string; classes: number }) => (
@@ -66,7 +86,7 @@ function TeacherRow({
         <Link
           to="/profesores/$id"
           params={{ id: teacher.id }}
-          className="underline-offset-4 hover:underline max-lg:flex max-lg:min-h-11 max-lg:items-center lg:mr-2"
+          className="underline-offset-4 hover:underline max-lg:flex max-lg:min-h-11 max-lg:scroll-mt-20 max-lg:items-center lg:mr-2"
         >
           <PersonName person={teacher} />
         </Link>{' '}
@@ -76,9 +96,9 @@ function TeacherRow({
       </th>
       <td
         role="cell"
-        className={`${bodyCell} text-right lg:py-1.5 lg:pr-4 ${teacher.givenClasses > 0 ? 'font-bold' : ''}`}
+        className={`${bodyCell} text-right lg:py-1.5 lg:pr-4 ${isOwed(teacher) ? 'font-bold' : ''}`}
       >
-        {teacher.givenClasses > 0 ? (
+        {isOwed(teacher) ? (
           <Owed amount={teacher.givenAmount} classes={teacher.givenClasses} />
         ) : (
           <span className="text-sm font-normal text-muted-foreground">
@@ -95,7 +115,7 @@ function TeacherRow({
         )}
       </td>
       <td role="cell" className={`${bodyCell} lg:pr-5`}>
-        <span className="flex items-center justify-end gap-1">
+        <span className="flex items-center justify-end gap-1 max-lg:[&_button]:scroll-mt-20">
           {hasUnpaid(teacher) && (
             <ButtonLink
               to="/profesores/$id"
@@ -115,16 +135,48 @@ function TeacherRow({
   );
 }
 
+/** The totals of the whole academy, not of the rows that a search leaves. */
+function Totals({ teachers }: { teachers?: Teacher[] }) {
+  return (
+    <SummaryStrip>
+      <Fact label="Activos">
+        {teachers?.filter((teacher) => teacher.isActive).length ?? '—'}
+      </Fact>
+      <Fact label="Por pagar">{teachers?.filter(isOwed).length ?? '—'}</Fact>
+      <Fact label="Se les debe, clases dadas">
+        <Money value={sumOf(teachers, 'givenAmount')} />
+      </Fact>
+      <Fact label="Clases futuras">
+        <span className="font-normal text-muted-foreground">
+          <Money value={sumOf(teachers, 'comingAmount')} />
+        </span>
+      </Fact>
+    </SummaryStrip>
+  );
+}
+
 function Teachers() {
-  const [query, setQuery] = useState('');
   const [open, setOpen] = useState<
     { type: 'create' } | { type: TeacherDialog; teacher: Teacher }
   >();
   const listRef = useRef<HTMLElement>(null);
   const list = useQuery(trpc.teachers.list.queryOptions());
-  const teachers = list.data?.filter((teacher) =>
-    matches(fullName(teacher), query),
+  const { buscar = '', filtro = 'todos' } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const setSearch = (
+    change: { buscar?: string; filtro?: Exclude<Filter, 'todos'> },
+    replace = false,
+  ) =>
+    navigate({
+      search: (old) => ({ ...old, ...change }),
+      replace,
+      resetScroll: false,
+    });
+  const found = list.data?.filter((teacher) =>
+    matches(fullName(teacher), buscar),
   );
+  const teachers = found?.filter(filters[filtro].is);
+  const count = teachers?.length;
   const letters = initials(teachers ?? []);
   /** A dialog that fades out calls this after a newer one opened, so it clears only its own. */
   const close = () => {
@@ -138,22 +190,48 @@ function Teachers() {
 
   return (
     <section className="flex w-full flex-col pb-4">
-      <div className="flex flex-col gap-3 p-4 lg:px-6">
-        <PageHeader title="Profesores">
-          <Button onClick={() => setOpen({ type: 'create' })}>
-            Agregar profesor
+      <ListHeader
+        title="Profesores"
+        search={
+          <SearchField
+            label="Buscar profesores"
+            value={buscar}
+            onChange={(text) => setSearch({ buscar: text || undefined }, true)}
+          />
+        }
+        filters={
+          <Filters
+            label="Filtrar profesores"
+            value={filtro}
+            onChange={(next) =>
+              setSearch({ filtro: next === 'todos' ? undefined : next })
+            }
+            items={Object.entries(filters).map(([value, { label, is }]) => ({
+              value: value as Filter,
+              label,
+              count: found?.filter(is).length,
+            }))}
+          />
+        }
+        action={
+          <Button
+            className="max-lg:px-3"
+            onClick={() => setOpen({ type: 'create' })}
+          >
+            <Plus aria-hidden />
+            <span>
+              Agregar<span className="max-lg:sr-only"> profesor</span>
+            </span>
           </Button>
-        </PageHeader>
-        <div className="max-w-80">
-          <SearchInput label="Buscar profesores" onSearch={setQuery} />
-        </div>
-      </div>
+        }
+      />
       <section
         ref={listRef}
         tabIndex={-1}
         aria-label="Lista de profesores"
         className="outline-none"
       >
+        <Totals teachers={list.data} />
         {list.error && (
           <div className={side}>
             <ErrorState
@@ -171,7 +249,23 @@ function Teachers() {
         {teachers?.length === 0 && (
           <div className={side}>
             {list.data?.length ? (
-              <EmptyState>No hay profesores con “{query}”.</EmptyState>
+              <EmptyState
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearch({ buscar: undefined, filtro: undefined });
+                      listRef.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    Limpiar filtros
+                  </Button>
+                }
+              >
+                {buscar.trim()
+                  ? `No hay profesores con “${buscar}”.`
+                  : 'No hay profesores en este filtro.'}
+              </EmptyState>
             ) : (
               <EmptyState
                 action={
@@ -229,6 +323,10 @@ function Teachers() {
           </table>
         )}
       </section>
+      <p role="status" className="sr-only">
+        {count !== undefined &&
+          `${count} ${count === 1 ? 'profesor' : 'profesores'} en la lista`}
+      </p>
       {open?.type === 'create' && <TeacherSheet key="create" onClose={close} />}
       {open?.type === 'edit' && (
         <TeacherSheet
@@ -248,4 +346,10 @@ function Teachers() {
   );
 }
 
-export const Route = createFileRoute('/profesores/')({ component: Teachers });
+export const Route = createFileRoute('/profesores/')({
+  validateSearch: z.object({
+    buscar: z.string().optional().catch(undefined),
+    filtro: z.enum(['por-pagar', 'inactivos']).optional().catch(undefined),
+  }),
+  component: Teachers,
+});
