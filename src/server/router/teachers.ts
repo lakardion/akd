@@ -6,14 +6,12 @@ import { allUnpaidClassSessions, classTotal, refuse } from '../ledger.ts';
 import {
   PAGE_SIZE,
   classStudents,
-  cursor,
   inMonth,
   isBeforeThisMonth,
   isGiven,
   month,
   nameContains,
   plain,
-  readPage,
   searchText,
 } from './queries.ts';
 import { procedure, router } from './trpc.ts';
@@ -93,21 +91,6 @@ const teacherRows = (db: Kysely<Database>) =>
     ]);
 
 export const teachersRouter = router({
-  /** An infinite query adds `direction` to the input, so it is not strict. */
-  allSearch: procedure
-    .input(z.object({ query: searchText, cursor }))
-    .query(async ({ ctx, input: { query, cursor: page } }) => {
-      const { rows, nextCursor } = await readPage(
-        teachersByName(ctx.db, query).select([
-          'id',
-          'name',
-          'last_name as lastName',
-          'is_active as isActive',
-        ]),
-        page,
-      );
-      return { teachers: rows, nextCursor };
-    }),
   search: procedure
     .input(z.strictObject({ query: searchText }))
     .query(({ ctx, input }) =>
