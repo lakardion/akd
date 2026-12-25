@@ -9,7 +9,7 @@ import type { inferRouterOutputs } from '@trpc/server';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { asTyped, hours, rate, typed } from '../amounts.ts';
+import { asTyped, hours, product, rate, typed } from '../amounts.ts';
 import { instant, isoDay, time } from '../format.ts';
 import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
@@ -82,6 +82,10 @@ export function startValues(
   };
 }
 
+/** A debt cannot have the price 0. */
+const withPrice = <T extends { rate: string }>(rows: T[]) =>
+  rows.filter((row) => Number(row.rate) > 0);
+
 /** The logic of the class form, for a new class or for the edit of `source.from`. */
 export function useClassForm(
   source: ClassFormSource,
@@ -91,6 +95,12 @@ export function useClassForm(
   const teacherRates = useQuery(
     trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }, { gcTime: 0 }),
   );
+  const studentRates = useQuery(
+    trpc.rates.hourRates.queryOptions(
+      { type: 'STUDENT' },
+      { gcTime: 0, select: withPrice },
+    ),
+  );
   const create = useMutation(trpc.classSessions.create.mutationOptions());
   const update = useMutation(trpc.classSessions.update.mutationOptions());
   const isSaving = create.isPending || update.isPending;
@@ -98,6 +108,7 @@ export function useClassForm(
   const form = useForm({
     resolver: zodResolver(classFacts),
     defaultValues: startValues(source),
+    shouldFocusError: false,
   });
   /** The debt rates by student id. A rate stays here when its field goes away. */
   const [rates, setRates] = useState<Record<string, string>>({});
@@ -158,6 +169,13 @@ export function useClassForm(
     if (isRateGone) form.setValue('teacherRateId', '');
   }, [isRateGone, form]);
 
+  const classHours = typed(hours).safeParse(values.hours).data;
+  const option = rateOptions.find((r) => r.id === values.teacherRateId);
+  const teacherPay =
+    classHours && option
+      ? product(classHours, option.rate, values.students?.length ?? 0)
+      : undefined;
+
   const chosen = new Set(values.students?.map((student) => student.id));
   const debtors = (preview.data ?? [])
     .filter((d) => chosen.has(d.studentId))
@@ -168,6 +186,7 @@ export function useClassForm(
         ...d,
         rate: text,
         typedRate: result.data,
+        amount: result.data ? product(d.hours, result.data) : undefined,
         error: isSent ? result.error?.issues[0]?.message : undefined,
         setRate: (next: string) =>
           setRates((all) => ({ ...all, [d.studentId]: next })),
@@ -175,12 +194,7 @@ export function useClassForm(
     });
 
   const save = form.handleSubmit((input) => {
-    /**
-     * During a check the debts can be old. The server refuses a missing rate
-     * with the names.
-     */
-    if (!preview.isFetching && debtors.some((d) => d.typedRate === undefined))
-      return;
+    if (debtors.some((d) => d.typedRate === undefined)) return;
     /** The fields stay editable during the save, so the toast reads them now. */
     const teacher = form.getValues('teacher')!;
     const onSuccess = () =>
@@ -196,18 +210,22 @@ export function useClassForm(
     else create.mutate(session, { onSuccess });
   });
 
+  const saveError = errorText(create.error ?? update.error);
   return {
     form,
     save,
     isSaving,
-    isChecking: preview.isFetching,
     isDirty:
       form.formState.isDirty ||
       source.type === 'copy' ||
       Object.values(rates).some(Boolean),
     rateOptions,
-    rateOptionsError: errorText(teacherRates.error),
+    rateList: teacherRates,
+    studentRates,
+    teacherPay,
+    preview,
     debtors,
-    refusal: errorText(preview.error ?? create.error ?? update.error),
+    /** The check has its own place, so a text that it shares with the save shows once. */
+    refusal: saveError === errorText(preview.error) ? undefined : saveError,
   };
 }

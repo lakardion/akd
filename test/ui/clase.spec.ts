@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { asTyped } from '../../src/amounts.ts';
 import {
   day,
   fullName,
@@ -6,6 +7,7 @@ import {
   instant,
   isoDay,
   money,
+  moneyText,
   times,
 } from '../../src/format.ts';
 import { makeStudent, makeTeacher, post, read } from './api.ts';
@@ -45,6 +47,47 @@ const buyOneHour = async (page: Page, studentId: string) => {
 
 type Person = Awaited<ReturnType<typeof makeTeacher>>;
 
+/** All the student prices, the free one too. */
+const studentPrices = async (page: Page) =>
+  (await read(page, 'rates.hourRates', { type: 'STUDENT' })) as {
+    id: string;
+    description: string;
+    rate: string;
+  }[];
+
+/** Makes a class of 2 h in 2099, with its own teacher price. */
+async function makeClass(page: Page, teacher: Person, student: Person) {
+  const description = `Precio ${teacher.lastName}`;
+  const { result } = await (
+    await post(page, 'rates.createHourRate', {
+      type: 'TEACHER',
+      description,
+      rate: '500',
+    })
+  ).json();
+  const teacherRateId: string = result.data.json.id;
+  const date = instant('2099-03-05', '21:30');
+  await post(
+    page,
+    'classSessions.create',
+    {
+      date: date.toISOString(),
+      hours: '2',
+      teacherId: teacher.id,
+      teacherRateId,
+      students: [{ studentId: student.id, rate: '1000' }],
+    },
+    ['date'],
+  );
+  return { date, description, teacherRateId };
+}
+
+const editButton = (page: Page, teacher: Person) =>
+  page
+    .getByRole('listitem')
+    .filter({ hasText: fullName(teacher) })
+    .getByRole('button', { name: /^Editar la clase/ });
+
 const openSheet = async (page: Page) => {
   await page.goto('/clases');
   await page.getByRole('button', { name: 'Agregar clase' }).click();
@@ -55,6 +98,9 @@ const saveButton = (sheet: Locator) =>
 const hoursBox = (sheet: Locator) =>
   sheet.getByRole('textbox', { name: 'Duración (h)' });
 const checking = (sheet: Locator) => sheet.getByText('Revisando las horas…');
+/** The line of the pay, such as `Pago al profesor $ 250,00`. */
+const payText = async (sheet: Locator) =>
+  (await sheet.locator('p', { hasText: 'Pago al profesor' }).textContent())!;
 
 /** Picks the teacher, the first price, the hours and the students. */
 async function fill(
@@ -252,42 +298,26 @@ test('an edit gives hours back and keeps an inactive price', async ({
   const student = await makeStudent(page);
   const teacher = await makeTeacher(page);
   await buyOneHour(page, student.id);
-  const description = `Precio ${teacher.lastName}`;
-  const { result } = await (
-    await post(page, 'rates.createHourRate', {
-      type: 'TEACHER',
-      description,
-      rate: '500',
-    })
-  ).json();
-  const teacherRateId: string = result.data.json.id;
-  const date = instant('2099-03-05', '21:30');
-  await post(
+  const { date, description, teacherRateId } = await makeClass(
     page,
-    'classSessions.create',
-    {
-      date: date.toISOString(),
-      hours: '2',
-      teacherId: teacher.id,
-      teacherRateId,
-      students: [{ studentId: student.id, rate: '1000' }],
-    },
-    ['date'],
+    teacher,
+    student,
   );
   await post(page, 'rates.deleteHourRate', { id: teacherRateId });
 
   await page.goto('/clases');
-  await page
-    .getByRole('listitem')
-    .filter({ hasText: fullName(teacher) })
-    .getByRole('button', { name: /^Editar la clase/ })
-    .click();
+  await editButton(page, teacher).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Hora', { exact: true })).toHaveValue('21:30');
-  await expect(dialog.getByLabel('Horas', { exact: true })).toHaveValue('2');
   await expect(
-    dialog.getByRole('button', { name: /05\/03\/2099/ }),
+    dialog.getByRole('heading', { name: 'Editar clase' }),
   ).toBeVisible();
+  await expect(
+    dialog.getByRole('textbox', { name: 'Hora de inicio' }),
+  ).toHaveValue('21:30');
+  await expect(dialog.getByRole('textbox', { name: 'Fecha' })).toHaveValue(
+    '05/03/2099',
+  );
+  await expect(hoursBox(dialog)).toHaveValue('2');
   const price = dialog.getByLabel('Precio del profesor');
   await expect(price).toHaveValue(teacherRateId);
   await expect(price.locator('option:checked')).toContainText(description);
@@ -297,7 +327,7 @@ test('an edit gives hours back and keeps an inactive price', async ({
       /classSessions\.preview/.test(response.url()) &&
       decodeURIComponent(response.url()).includes('"hours":"0.5"'),
   );
-  await dialog.getByLabel('Horas', { exact: true }).fill('0,5');
+  await hoursBox(dialog).fill('0,5');
   const answer = await (await preview).json();
   const names = decodeURIComponent(
     new URL((await preview).url()).pathname.split('/api/trpc/')[1]!,
@@ -306,10 +336,17 @@ test('an edit gives hours back and keeps an inactive price', async ({
     answer[names.indexOf('classSessions.preview')].result.data.json,
   ).toEqual([]);
   await expect(
-    dialog.getByLabel(/^Precio por hora de la deuda de/),
+    dialog.getByRole('region', { name: 'Horas que faltan' }),
   ).toBeHidden();
-  await dialog.locator('button[type=submit]').click();
+  await expect(checking(dialog)).toBeHidden();
+  const pay = await payText(dialog);
+  await saveButton(dialog).click();
   await expect(dialog).toBeHidden();
+  await expect(
+    page.getByText(
+      `Guardaste la clase de ${teacher.label}, ${day(date)}, ${times(date, '0.5')}.`,
+    ),
+  ).toBeVisible();
 
   const [{ id }] = await classesOf(page, teacher.id);
   const saved = await read(page, 'classSessions.detail', { id });
@@ -322,6 +359,171 @@ test('an edit gives hours back and keeps an inactive price', async ({
   expect(
     Number((await read(page, 'students.single', { id: student.id })).balance),
   ).toBe(0.5);
+  const [unpaid] = await read(page, 'classSessions.unpaid', {
+    teacherId: teacher.id,
+  });
+  expect(pay).toBe(`Pago al profesor ${money(unpaid.total)}`);
+});
+
+test('a new class with two debts has amounts that equal what the API saves, and the list fills only the empty prices', async ({
+  page,
+}) => {
+  const first = await makeStudent(page);
+  const second = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  const prices = await studentPrices(page);
+  const free = prices.find((row) => Number(row.rate) === 0)!;
+  const listed = prices.find((row) => Number(row.rate) > 0)!;
+  const sheet = await openSheet(page);
+  await fill(sheet, { teacher, hours: '1,5', students: [first, second] });
+  await page.keyboard.press('Tab');
+
+  const debts = sheet.getByRole('region', { name: 'Horas que faltan' });
+  const entry = (student: Person) =>
+    debts.getByRole('listitem').filter({ hasText: student.label });
+  const rateOf = (student: Person) =>
+    debts.getByRole('textbox', { name: `Precio por hora de ${student.label}` });
+  await expect(debts).toContainText('2 sin precio');
+  await expect(entry(first)).toContainText('Debe —');
+  await rateOf(first).fill('1000,55');
+  await expect(debts).toContainText('1 sin precio');
+
+  const list = debts.getByRole('combobox', { name: 'Usar un precio de lista' });
+  expect(free).toBeDefined();
+  await expect(
+    list.locator('option').filter({ hasText: free.description }),
+  ).toHaveCount(0);
+  await list.selectOption(listed.id);
+  const apply = debts.getByRole('button', { name: 'Aplicar a los que faltan' });
+  await apply.focus();
+  await page.keyboard.press('Enter');
+  await expect(rateOf(first)).toHaveValue('1000,55');
+  await expect(rateOf(second)).toHaveValue(asTyped(listed.rate));
+  await expect(debts.getByText('Precio aplicado a 1 alumno.')).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await expect(apply).toBeFocused();
+  const status = debts.getByText('Precio aplicado a 1 alumno.');
+  await rateOf(second).fill('');
+  await expect(status).toBeHidden();
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(rateOf(second)).toHaveValue(asTyped(listed.rate));
+  await expect(status).toBeVisible();
+
+  const marks = new Map<string, string>();
+  for (const student of [first, second])
+    marks.set(
+      student.id,
+      (await entry(student)
+        .getByText(/^Debe\s*\$/)
+        .textContent())!,
+    );
+  const head = await debts.getByText(/^Deuda total/).textContent();
+  const pay = await payText(sheet);
+  await saveButton(sheet).click();
+  await expect(sheet).toBeHidden();
+
+  const [row] = await classesOf(page, teacher.id);
+  let sum = 0;
+  for (const student of [first, second]) {
+    const { debtAmount } = row.students.find(
+      (saved: { id: string }) => saved.id === student.id,
+    );
+    expect(marks.get(student.id)).toBe(`Debe ${moneyText(debtAmount)}`);
+    sum += Number(debtAmount);
+  }
+  expect(head).toBe(`Deuda total ${money(sum)}`);
+  const [unpaid] = await read(page, 'classSessions.unpaid', {
+    teacherId: teacher.id,
+  });
+  expect(pay).toBe(`Pago al profesor ${money(unpaid.total)}`);
+});
+
+test('a failed load of the class shows a toast and no sheet, and the next press opens it', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher, student);
+  let isDown = true;
+  await page.route(/classSessions\.detail/, (route) =>
+    isDown ? route.abort() : route.continue(),
+  );
+  await page.goto('/clases');
+  await editButton(page, teacher).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Avisos' })
+      .getByText('Algo salió mal. Probá de nuevo.'),
+  ).toBeVisible();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  isDown = false;
+  await editButton(page, teacher).click();
+  await expect(
+    page.getByRole('dialog').getByRole('heading', { name: 'Editar clase' }),
+  ).toBeVisible();
+});
+
+test('a failed price list can be asked again, for the teacher and for the students', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  let isDown = true;
+  let studentAborts = 0;
+  await page.route(/rates\.hourRates/, (route) => {
+    if (!isDown) return route.continue();
+    if (decodeURIComponent(route.request().url()).includes('"STUDENT"'))
+      studentAborts++;
+    return route.abort();
+  });
+  const sheet = await openSheet(page);
+  const retry = sheet.getByRole('button', { name: 'Reintentar' });
+  await expect(retry).toBeVisible();
+  /** The first try and its one retry of the student prices. */
+  await expect.poll(() => studentAborts).toBeGreaterThanOrEqual(2);
+  isDown = false;
+  await retry.click();
+  const prices = sheet.getByRole('combobox', {
+    name: 'Precio del profesor por hora',
+  });
+  await expect(prices.locator('option')).not.toHaveCount(1);
+  await expect(retry).toBeHidden();
+
+  await fill(sheet, { teacher, hours: '1', students: [student] });
+  await page.keyboard.press('Tab');
+  const debts = sheet.getByRole('region', { name: 'Horas que faltan' });
+  await expect(debts).toBeVisible();
+  await expect(
+    debts.getByRole('combobox', { name: 'Usar un precio de lista' }),
+  ).toHaveCount(0);
+  await debts.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(
+    debts.getByRole('combobox', { name: 'Usar un precio de lista' }),
+  ).toBeVisible();
+});
+
+test('a failed check of the hours can be asked again, and the save stays on', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  let isDown = true;
+  await page.route(/classSessions\.preview/, (route) =>
+    isDown ? route.abort() : route.continue(),
+  );
+  const sheet = await openSheet(page);
+  await fill(sheet, { teacher, hours: '1', students: [student] });
+  await page.keyboard.press('Tab');
+  const retry = sheet.getByRole('button', { name: 'Reintentar' });
+  await expect(retry).toBeVisible();
+  await expect(saveButton(sheet)).toBeEnabled();
+  isDown = false;
+  await retry.click();
+  await expect(
+    sheet.getByRole('region', { name: 'Horas que faltan' }),
+  ).toBeVisible();
+  await expect(retry).toBeHidden();
 });
 
 for (const colorScheme of themes)
@@ -343,6 +545,20 @@ for (const colorScheme of themes)
       await expect(
         sheet.getByText('Escribí el precio por hora.'),
       ).toBeVisible();
+      await expectAccessible(page, '[role=dialog]');
+      await expectNoSidewaysScroll(page);
+      const debts = sheet.getByRole('region', { name: 'Horas que faltan' });
+      await debts
+        .getByRole('combobox', { name: 'Usar un precio de lista' })
+        .selectOption({ index: 1 });
+      await debts
+        .getByRole('button', { name: 'Aplicar a los que faltan' })
+        .click();
+      await expect(debts.getByText(/^Debe\s*\$/)).toBeVisible();
+      await expect(debts.getByText(/^Deuda total/)).toBeVisible();
+      await expect(
+        sheet.locator('p', { hasText: 'Pago al profesor' }),
+      ).toContainText('$');
       await expectAccessible(page, '[role=dialog]');
       await expectNoSidewaysScroll(page);
     }
