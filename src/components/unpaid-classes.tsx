@@ -28,10 +28,13 @@ export function UnpaidClasses({
   rows,
   chosen,
   onChoose,
+  errorId,
 }: {
   rows: UnpaidClass[];
   chosen: ReadonlySet<string>;
   onChoose: (ids: string[], isOn: boolean) => void;
+  /** The id of the text that asks for a class. */
+  errorId?: string;
 }) {
   const groups: { key: string; rows: UnpaidClass[] }[] = [];
   for (const row of rows) {
@@ -62,6 +65,8 @@ export function UnpaidClasses({
           <label className="flex min-h-12 grow cursor-pointer items-center gap-3">
             <Checkbox
               className={margins}
+              aria-invalid={Boolean(errorId)}
+              aria-describedby={errorId}
               checked={
                 count === ids.length || (count > 0 ? 'indeterminate' : false)
               }

@@ -11,6 +11,15 @@ import {
   SheetTitle,
 } from './ui/sheet.tsx';
 
+/** Focuses the first error of a form. It is there after the next paint. */
+export function focusFirstError(form: HTMLFormElement) {
+  requestAnimationFrame(() =>
+    setTimeout(() =>
+      form.querySelector<HTMLElement>('[aria-invalid=true]')?.focus(),
+    ),
+  );
+}
+
 /**
  * A form at the side, full screen on a phone. It asks before it drops what was
  * typed, also on "Back", and nothing closes it during a save.
@@ -88,12 +97,7 @@ export function FormSheet({
             event.preventDefault();
             const form = event.currentTarget;
             await onSubmit(event);
-            /** The first error on the screen. It is there after the next paint. */
-            requestAnimationFrame(() =>
-              setTimeout(() =>
-                form.querySelector<HTMLElement>('[aria-invalid=true]')?.focus(),
-              ),
-            );
+            focusFirstError(form);
           }}
           className="flex min-h-0 grow flex-col"
         >

@@ -1,26 +1,53 @@
-import { skipToken, useQuery } from '@tanstack/react-query';
-import { createFileRoute, Link } from '@tanstack/react-router';
+import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { z } from 'zod';
+import { DayField, MethodField } from '../../components/fields.tsx';
+import { focusFirstError } from '../../components/form-sheet.tsx';
 import { PageHeader } from '../../components/page-header.tsx';
 import { PersonMissing } from '../../components/person-page-states.tsx';
 import {
   Bone,
   EmptyState,
   ErrorState,
+  ErrorText,
   Skeleton,
 } from '../../components/states.tsx';
+import type { Teacher } from '../../components/teacher-actions.tsx';
+import { Button } from '../../components/ui/button.tsx';
+import { toast } from '../../components/ui/toast.tsx';
 import { isDue, UnpaidClasses } from '../../components/unpaid-classes.tsx';
 import { Money } from '../../components/values.tsx';
-import { classesText, fullName } from '../../format.ts';
+import {
+  classesText,
+  fullName,
+  instant,
+  isoDay,
+  moneyText,
+  thisMonth,
+  type Method,
+} from '../../format.ts';
 import { errorText, isRefusal, trpc } from '../../trpc.ts';
 
 /** The choice starts as the classes that are due now. Until the user changes it, `touched` is undefined. */
-function Payment({ id }: { id: string }) {
+function Payment({ teacher }: { teacher: Teacher }) {
+  const { id } = teacher;
+  const navigate = useNavigate();
   const [touched, setTouched] = useState<ReadonlySet<string>>();
+  const [day, setDay] = useState(isoDay);
+  const [method, setMethod] = useState<Method>('CASH');
+  const [isSent, setIsSent] = useState(false);
+  const [refused, setRefused] = useState<string>();
+  const classErrorId = useId();
+  const create = useMutation(trpc.teacherPayments.create.mutationOptions());
+  /** False during the save and after it, so that the paid classes stay on the page until it is gone. */
+  const isEditing = create.isIdle || create.isError;
   const unpaid = useQuery(
-    trpc.classSessions.unpaid.queryOptions({ teacherId: id }, { gcTime: 0 }),
+    trpc.classSessions.unpaid.queryOptions(
+      { teacherId: id },
+      { gcTime: 0, enabled: isEditing },
+    ),
   );
   /** A class that left the list is never in the choice. */
   const chosen = (unpaid.data ?? []).filter((row) =>
@@ -30,9 +57,21 @@ function Payment({ id }: { id: string }) {
   const quote = useQuery(
     trpc.teacherPayments.quote.queryOptions(
       chosen.length ? { teacherId: id, classSessionIds: [...ids] } : skipToken,
-      { gcTime: 0 },
+      {
+        gcTime: 0,
+        /** A typed day turns the quote off and on. A new load then would turn the button off under the press. */
+        enabled: isEditing && day !== '',
+        staleTime: Infinity,
+        refetchOnWindowFocus: 'always',
+      },
     ),
   );
+  const reason = isRefusal(quote.error) ? quote.error.message : undefined;
+  if (reason && reason !== refused) setRefused(reason);
+  const refetchUnpaid = unpaid.refetch;
+  useEffect(() => {
+    if (isRefusal(quote.error)) void refetchUnpaid();
+  }, [quote.error, refetchUnpaid]);
   const total = !unpaid.data
     ? undefined
     : !chosen.length
@@ -41,8 +80,55 @@ function Payment({ id }: { id: string }) {
         ? quote.data.value
         : undefined;
   const coming = chosen.filter((row) => !row.isGiven).length;
+  const canSave =
+    isEditing && Boolean(unpaid.data?.length) && (!day || total !== undefined);
+  const needsClass = isSent && !chosen.length && Boolean(unpaid.data?.length);
   return (
-    <div className="flex grow flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        setIsSent(true);
+        if (!day || !chosen.length || total === undefined) {
+          focusFirstError(event.currentTarget);
+          return;
+        }
+        setRefused(undefined);
+        create.mutate(
+          {
+            teacherId: id,
+            classSessionIds: [...ids],
+            date: instant(day),
+            paymentMethod: method,
+          },
+          {
+            onSuccess: () => {
+              toast.success(
+                `Pagaste ${moneyText(total)} a ${fullName(teacher)} por ${classesText(chosen.length)}.`,
+              );
+              document.getElementById('contenido')?.focus();
+              const mes = day.slice(0, 7);
+              void navigate({
+                to: '/profesores/$id',
+                params: { id },
+                search: { mes: mes === thisMonth() ? undefined : mes },
+                replace: true,
+              });
+            },
+          },
+        );
+      }}
+      className="flex grow flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]"
+    >
+      <div className="flex flex-col gap-6 px-4 py-6 lg:col-start-2 lg:row-start-1 lg:border-b lg:px-6">
+        <DayField
+          label="Fecha del pago"
+          value={day}
+          onChange={setDay}
+          error={isSent && !day ? 'Elegí una fecha.' : undefined}
+        />
+        <MethodField value={method} onChange={setMethod} />
+      </div>
       <section
         aria-label="Clases sin pagar"
         className="min-w-0 max-lg:grow lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:border-r"
@@ -71,7 +157,11 @@ function Payment({ id }: { id: string }) {
           <UnpaidClasses
             rows={unpaid.data}
             chosen={ids}
+            errorId={needsClass ? classErrorId : undefined}
             onChoose={(changed, isOn) => {
+              if (!isEditing) return;
+              create.reset();
+              setRefused(undefined);
               const next = new Set(ids);
               for (const one of changed)
                 if (isOn) next.add(one);
@@ -81,7 +171,7 @@ function Payment({ id }: { id: string }) {
           />
         )}
       </section>
-      <div className="sticky bottom-0 z-2 border-t bg-background p-4 lg:top-0 lg:bottom-auto lg:col-start-2 lg:row-start-2 lg:self-start lg:border-t-0 lg:px-6">
+      <div className="sticky bottom-0 z-2 flex flex-col gap-3 border-t bg-background p-4 lg:top-0 lg:bottom-auto lg:col-start-2 lg:row-start-2 lg:self-start lg:border-t-0 lg:px-6">
         <div
           role="status"
           className="flex items-baseline justify-between gap-3"
@@ -94,7 +184,7 @@ function Payment({ id }: { id: string }) {
               </b>
             )}
           </span>
-          {quote.isError && chosen.length ? (
+          {quote.isError && !isRefusal(quote.error) && chosen.length ? (
             <ErrorState
               isRetrying={quote.isFetching}
               onRetry={() => void quote.refetch()}
@@ -107,8 +197,26 @@ function Payment({ id }: { id: string }) {
             </b>
           )}
         </div>
+        {needsClass && (
+          <ErrorText id={classErrorId}>Elegí al menos una clase.</ErrorText>
+        )}
+        <ErrorText>{refused ?? errorText(create.error)}</ErrorText>
+        <div className="flex gap-3">
+          <Button
+            variant="outline"
+            disabled={!isEditing}
+            onClick={() =>
+              void navigate({ to: '/profesores/$id', params: { id } })
+            }
+          >
+            Cancelar
+          </Button>
+          <Button type="submit" className="grow" disabled={!canSave}>
+            {create.isPending ? 'Registrando…' : 'Registrar pago'}
+          </Button>
+        </div>
       </div>
-    </div>
+    </form>
   );
 }
 
@@ -135,7 +243,7 @@ function PageContent({ id }: { id: string }) {
         <PageHeader title="Registrar pago" />
       </div>
       {teacher ? (
-        <Payment id={id} />
+        <Payment teacher={teacher} />
       ) : error ? (
         <div className="px-4 lg:px-6">
           <ErrorState isRetrying={isRefetching} onRetry={() => void refetch()}>

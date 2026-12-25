@@ -1,13 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Teacher } from '../../src/components/teacher-actions.tsx';
 import {
+  addMonths,
   classesText,
+  day,
+  fullName,
+  instant,
   isoDay,
   money,
+  moneyText,
   monthName,
   thisMonth,
 } from '../../src/format.ts';
-import { answer, makeTeacher, read } from './api.ts';
+import { answer, makeStudent, makeTeacher, post, read, refuse } from './api.ts';
 import {
   expectAccessible,
   expectNoSidewaysScroll,
@@ -20,10 +25,12 @@ test.beforeEach(() => {
   isRefusing = false;
 });
 failOnPageFailures(
-  (response) => isRefusing && /teachers\.single/.test(response.url()),
+  (response) =>
+    isRefusing &&
+    /teachers\.single|teacherPayments\.(quote|create)/.test(response.url()),
 );
 
-type Row = { id: string; date: string; isGiven: boolean };
+type Row = { id: string; date: string; isGiven: boolean; total: string };
 
 const teachers = (page: Page): Promise<Teacher[]> =>
   read(page, 'teachers.list');
@@ -35,6 +42,13 @@ const rowBoxes = (page: Page) =>
   list(page).getByRole('listitem').getByRole('checkbox');
 const summary = (page: Page) =>
   page.getByRole('status').filter({ hasText: /clase/ });
+const lastMonth = addMonths(thisMonth(), -1);
+const payButton = (page: Page) =>
+  page.getByRole('button', { name: 'Registrar pago' });
+const dayBox = (page: Page) =>
+  page.getByRole('textbox', { name: 'Fecha del pago' });
+/** `20/mm/aaaa` of last month. */
+const typedDay = `20/${lastMonth.slice(5)}/${lastMonth.slice(0, 4)}`;
 const title = (month: string) => {
   const name = monthName(month);
   return name.charAt(0).toUpperCase() + name.slice(1);
@@ -75,6 +89,50 @@ const manyComing = (count: number) =>
   }));
 const manyDates = (count: number) =>
   Array.from({ length: count }, (_, i) => `${i}.date`);
+
+/** A class of 1 h on the 15th of last month, with a new student. Returns its id. */
+async function makeClass(page: Page, teacherId: string, time = '12:00') {
+  const student = await makeStudent(page);
+  const rates = await read(page, 'rates.hourRates', { type: 'TEACHER' });
+  const response = await post(
+    page,
+    'classSessions.create',
+    {
+      date: instant(`${lastMonth}-15`, time).toISOString(),
+      hours: '1',
+      teacherId,
+      teacherRateId: rates.find((row: { rate: string }) => Number(row.rate) > 0)
+        .id,
+      students: [{ studentId: student.id, rate: '1000.00' }],
+    },
+    ['date'],
+  );
+  return (await response.json()).result.data.json.id as string;
+}
+const payByApi = (page: Page, teacherId: string, ids: string[]) =>
+  post(
+    page,
+    'teacherPayments.create',
+    {
+      teacherId,
+      classSessionIds: ids,
+      date: new Date().toISOString(),
+      paymentMethod: 'CASH',
+    },
+    ['date'],
+  );
+/** A teacher with two classes of last month, on the page of the payment. */
+async function twoClasses(page: Page) {
+  const teacher = await makeTeacher(page);
+  const ids = [
+    await makeClass(page, teacher.id),
+    await makeClass(page, teacher.id, '13:00'),
+  ];
+  await page.goto(`/profesores/${teacher.id}/pago`);
+  await expect(rowBoxes(page)).toHaveCount(2);
+  await expect(summary(page)).toContainText('$');
+  return { teacher, ids };
+}
 
 /** Turns the checkbox of a group on or off, from any of its three states. */
 async function setGroup(box: ReturnType<Page['locator']>, isOn: boolean) {
@@ -248,6 +306,9 @@ test('a teacher with no classes says so, and an unknown one does not exist', asy
   await page.goto(`/profesores/${id}/pago`);
   await expect(page.getByText('No tiene clases sin pagar.')).toBeVisible();
   await expect(summary(page)).toContainText(money(0));
+  await expect(payButton(page)).toBeDisabled();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page).toHaveURL(new RegExp(`/profesores/${id}$`));
   isRefusing = true;
   await page.goto('/profesores/00000000-0000-4000-8000-000000000000/pago');
   await expect(page.getByText('El profesor no existe.')).toBeVisible();
@@ -271,6 +332,14 @@ for (const colorScheme of themes)
         await expect(summary(page)).toContainText('$');
         await expectNoSidewaysScroll(page);
         await expectAccessible(page);
+        await dayBox(page).fill('');
+        for (const group of await list(page).getByRole('region').all())
+          await setGroup(group.getByRole('checkbox').first(), false);
+        await payButton(page).click();
+        await expect(page.getByText('Elegí una fecha.')).toBeVisible();
+        await expect(page.getByText('Elegí al menos una clase.')).toBeVisible();
+        await expectNoSidewaysScroll(page);
+        await expectAccessible(page);
       }
     });
   });
@@ -291,6 +360,12 @@ test('on a phone a focused checkbox is between the sticky head and the total', a
       .locator('main')
       .evaluate((main) => main.scrollHeight - main.clientHeight),
   ).toBeGreaterThan(500);
+
+  /** The errors make the box of the total higher. */
+  await dayBox(page).fill('');
+  await payButton(page).click();
+  await expect(page.getByText('Elegí al menos una clase.')).toBeVisible();
+  await expect(dayBox(page)).toBeFocused();
 
   /** The gap under the focused checkbox and over the total, and the gap under the head. */
   const gaps = () =>
@@ -331,7 +406,157 @@ test('the total stays in view at both sizes', async ({ page }) => {
     ).toBeGreaterThan(500);
     await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
     await expect(summary(page)).toBeInViewport({ ratio: 1 });
+    await expect(payButton(page)).toBeInViewport({ ratio: 1 });
     await main.evaluate((el) => el.scrollTo(0, 0));
     await expect(summary(page)).toBeInViewport({ ratio: 1 });
+    await expect(payButton(page)).toBeInViewport({ ratio: 1 });
   }
+});
+
+test('saving pays the chosen classes, goes to the history and can be undone', async ({
+  page,
+}) => {
+  const teacher = await makeTeacher(page);
+  const classId = await makeClass(page, teacher.id);
+  const [{ total }] = (await unpaidOf(page, teacher.id)) as [Row];
+  const sent = { create: 0, quote: 0 };
+  page.on('request', (request) => {
+    if (/teacherPayments\.create/.test(request.url())) sent.create++;
+    if (/teacherPayments\.quote/.test(request.url())) sent.quote++;
+  });
+  await page.goto(`/profesores/${teacher.id}/pago`);
+  await expect(summary(page)).toContainText(money(total));
+  await page.getByRole('radio', { name: 'Transferencia' }).click();
+  await payButton(page).click();
+  await expect(
+    page.getByText(
+      `Pagaste ${moneyText(total)} a ${fullName(teacher)} por 1 clase.`,
+    ),
+  ).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/profesores/${teacher.id}$`));
+  expect(sent).toEqual({ create: 1, quote: 1 });
+  const rows = page
+    .locator('#historial')
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell') });
+  await expect(rows.filter({ hasText: 'Transferencia · 1 clase' })).toHaveCount(
+    1,
+  );
+  await expect(
+    page
+      .locator('[data-slot=person-pane]')
+      .getByRole('button', { name: 'Registrar pago' }),
+  ).toBeDisabled();
+  await expect(page.locator('#contenido:focus')).toHaveCount(1);
+  await page
+    .getByRole('button', {
+      name: `Deshacer el pago de ${moneyText(total)} del ${day(new Date())}`,
+    })
+    .click();
+  await page.getByRole('button', { name: 'Deshacer pago' }).click();
+  await expect(rows).toHaveCount(0);
+  await page.goto(`/profesores/${teacher.id}?mes=${lastMonth}`);
+  await expect(rows.first()).toContainText('Sin pagar');
+  await page.goto(`/profesores/${teacher.id}/pago`);
+  await expect(rowBoxes(page).first()).toBeChecked();
+  expect((await unpaidOf(page, teacher.id))[0]!.id).toBe(classId);
+});
+
+test.describe('far from Argentina', () => {
+  test.use({ timezoneId: 'Asia/Tokyo' });
+
+  test('the day is in Argentina, one press saves a typed day, and "Back" skips the page', async ({
+    page,
+  }) => {
+    const teacher = await makeTeacher(page);
+    await makeClass(page, teacher.id);
+    await page.goto('/profesores');
+    await page.goto(`/profesores/${teacher.id}/pago`);
+    await expect(summary(page)).toContainText('$');
+    await dayBox(page).fill(typedDay);
+    await payButton(page).click();
+    await expect(page).toHaveURL(new RegExp(`\\?mes=${lastMonth}$`));
+    const entries = await read(page, 'teachers.history', {
+      teacherId: teacher.id,
+      month: lastMonth,
+    });
+    expect(
+      entries.find((entry: { type: string }) => entry.type === 'payment').date,
+    ).toBe(instant(`${lastMonth}-20`).toISOString());
+    await page.goBack();
+    await expect(page).toHaveURL(/\/profesores$/);
+  });
+});
+
+test('a class that was paid elsewhere shows the reason at the save, and a second press saves', async ({
+  page,
+}) => {
+  const { teacher, ids } = await twoClasses(page);
+  await dayBox(page).fill(typedDay);
+  await page.getByRole('radio', { name: 'Transferencia' }).click();
+  isRefusing = true;
+  await refuse(page, /teacherPayments\.create/, 'No se puede pagar.');
+  await payButton(page).click();
+  await expect(page.getByText('No se puede pagar.')).toBeVisible();
+  await page.unroute(/teacherPayments\.create/);
+  await expect(payButton(page)).toBeEnabled();
+  await payByApi(page, teacher.id, [ids[0]!]);
+  await payButton(page).click();
+  await expect(page.getByText('Hay una clase repetida')).toBeVisible();
+  await expect(rowBoxes(page)).toHaveCount(1);
+  await expect(dayBox(page)).toHaveValue(typedDay);
+  await expect(
+    page.getByRole('radio', { name: 'Transferencia' }),
+  ).toBeChecked();
+  const [left] = await unpaidOf(page, teacher.id);
+  await expect(summary(page)).toContainText(money(left!.total));
+  isRefusing = false;
+  await payButton(page).click();
+  await expect(page.getByText(/^Pagaste /)).toBeVisible();
+});
+
+test('a class that was paid elsewhere shows the reason at the quote, until the choice changes', async ({
+  page,
+}) => {
+  const { teacher, ids } = await twoClasses(page);
+  await payByApi(page, teacher.id, [ids[1]!]);
+  isRefusing = true;
+  await rowBoxes(page).first().click();
+  await expect(page.getByText('Hay una clase repetida')).toBeVisible();
+  await expect(rowBoxes(page)).toHaveCount(1);
+  await expect(page.getByText('Hay una clase repetida')).toBeVisible();
+  await rowBoxes(page).first().click();
+  await expect(page.getByText('Hay una clase repetida')).toHaveCount(0);
+  const [left] = await unpaidOf(page, teacher.id);
+  await expect(summary(page)).toContainText(money(left!.total));
+});
+
+test('missing fields show their text, focus the first one and send nothing', async ({
+  page,
+}) => {
+  const urls: string[] = [];
+  page.on('request', (request) => urls.push(request.url()));
+  await twoClasses(page);
+  await dayBox(page).fill('');
+  await payButton(page).click();
+  await expect(page.getByText('Elegí una fecha.')).toBeVisible();
+  await expect(dayBox(page)).toBeFocused();
+  /** With no day, the choice of one class asks for no total. */
+  await rowBoxes(page).first().click();
+  await expect(summary(page)).toContainText(classesText(1));
+  await rowBoxes(page).last().click();
+  await expect(summary(page)).toContainText(classesText(0));
+  await dayBox(page).fill(typedDay);
+  await payButton(page).click();
+  const head = list(page)
+    .getByRole('region')
+    .first()
+    .getByRole('checkbox')
+    .first();
+  await expect(head).toBeFocused();
+  await expect(head).toHaveAccessibleDescription('Elegí al menos una clase.');
+  expect(urls.filter((url) => /teacherPayments\.create/.test(url))).toEqual([]);
+  expect(urls.filter((url) => /teacherPayments\.quote/.test(url))).toHaveLength(
+    1,
+  );
 });
