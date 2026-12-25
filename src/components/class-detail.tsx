@@ -40,6 +40,15 @@ const DetailRow = ({
   </div>
 );
 
+/** The words that name a class: its teacher, its day and its times. */
+export const classSubject = (row: {
+  date: Date;
+  hours: string;
+  teacherName: string;
+  teacherLastName: string;
+}) =>
+  `${fullName({ name: row.teacherName, lastName: row.teacherLastName })}, ${day(row.date)}, ${times(row.date, row.hours)}`;
+
 /**
  * The step before the delete of a class. It is open from its mount, and
  * `onClose` runs after it faded out. `onDeleted` runs after the delete, as
@@ -69,7 +78,7 @@ export function DeleteClass({
 }) {
   const [open, setOpen] = useState(true);
   const remove = useMutation(trpc.classSessions.delete.mutationOptions());
-  const subject = `${fullName({ name: row.teacherName, lastName: row.teacherLastName })}, ${day(row.date)}, ${times(row.date, row.hours)}`;
+  const subject = classSubject(row);
   const debts = row.students.filter((s) => Number(s.debtHours) > 0);
   return (
     <ConfirmDialog

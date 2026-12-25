@@ -8,7 +8,14 @@ import {
   money,
   times,
 } from '../../src/format.ts';
-import { answer, read } from './api.ts';
+import {
+  answer,
+  makeClass,
+  makeTeacher,
+  post,
+  read,
+  type Person,
+} from './api.ts';
 import {
   expectAccessible,
   expectNoSidewaysScroll,
@@ -200,7 +207,7 @@ test('the day shows once, and each kind of row says what it is', async ({
   await expect(first.getByText('Por dar, sin pagar')).toBeVisible();
 
   await expect(second.getByRole('cell').nth(2)).toHaveText('Sin alumnos');
-  await expect(second.getByRole('cell').last()).toHaveText('Por dar');
+  await expect(second.getByRole('cell').nth(5)).toHaveText('Por dar');
 
   await expect(paid.getByText('Dada, pagada')).toBeVisible();
   await expect(paid.getByRole('cell').nth(4)).toHaveText('');
@@ -421,3 +428,233 @@ for (const colorScheme of themes)
     await expect(rows(page)).toHaveCount(30);
     await expect(region.getByRole('alert')).toHaveCount(0);
   });
+
+const reason = 'Está pagada al profesor. Primero deshacé el pago.';
+const rowOf = (page: Page, teacher: Person) =>
+  rows(page).filter({ hasText: teacher.label });
+const menuOf = (row: Locator) =>
+  row.getByRole('button', { name: /^Acciones de la clase de/ });
+const toasts = (page: Page) => page.getByRole('region', { name: 'Avisos' });
+const june = instant('2099-06-10', '21:30');
+
+/** Opens the menu of a row by keyboard and chooses the item at `index`. */
+async function choose(page: Page, row: Locator, index: number) {
+  await menuOf(row).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menu')).toBeVisible();
+  for (let i = 0; i < index; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+}
+
+/** Presses "Guardar clase" with the keyboard. */
+async function saveByKeyboard(page: Page) {
+  const save = page.getByRole('button', { name: 'Guardar clase' });
+  await save.focus();
+  await page.keyboard.press('Enter');
+}
+
+const remove = (page: Page, id: string) =>
+  post(page, 'classSessions.delete', { id });
+
+test('"Editar" works by keyboard, keeps the focus on the menu, and the menu opens again', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const teacher = await makeTeacher(page);
+  const { id } = await makeClass(page, teacher, undefined, june);
+  await page.goto('/clases');
+  const row = rowOf(page, teacher);
+  await expect(row).toBeVisible();
+  await choose(page, row, 0);
+  const dialog = page.getByRole('dialog', { name: 'Editar clase' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Duración (h)' }).fill('1');
+  await saveByKeyboard(page);
+  await expect(dialog).toBeHidden();
+  await expect(row.getByRole('link')).toContainText(times(june, '1'));
+  expect((await read(page, 'classSessions.detail', { id })).hours).toBe('1.00');
+  await expect(
+    toasts(page).getByText(
+      `Guardaste la clase de ${teacher.label}, ${day(june)}, ${times(june, '1')}.`,
+    ),
+  ).toBeVisible();
+  await expect(
+    toasts(page).getByRole('link', { name: 'Ver clase' }),
+  ).toHaveCount(0);
+  /** The page moves the focus in a timer, so let it run first. */
+  await page.waitForTimeout(100);
+  await expect(menuOf(row)).toBeFocused();
+  await choose(page, row, 0);
+  await expect(
+    page.getByRole('dialog', { name: 'Editar clase' }),
+  ).toBeVisible();
+  await remove(page, id);
+});
+
+test('"Duplicar" works by keyboard, and "Ver clase" opens the copy', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const teacher = await makeTeacher(page);
+  const { id } = await makeClass(page, teacher, undefined, june);
+  await page.goto('/clases');
+  const row = rowOf(page, teacher);
+  await expect(row).toBeVisible();
+  await choose(page, row, 1);
+  const dialog = page.getByRole('dialog', { name: 'Duplicar clase' });
+  const copy = new Date(june.getTime() + 7 * 86_400_000);
+  await expect(dialog.getByLabel('Fecha')).toHaveValue('17/06/2099');
+  await saveByKeyboard(page);
+  await expect(dialog).toBeHidden();
+  await expect(
+    toasts(page).getByText(
+      `Agregaste la clase de ${teacher.label}, ${day(copy)}, ${times(copy, '2')}.`,
+    ),
+  ).toBeVisible();
+  await page.waitForTimeout(100);
+  /** The copy is a newer class, so the source row is not the first one. */
+  await expect(
+    page.getByRole('button', {
+      name: `Acciones de la clase de ${teacher.label}, ${day(june)}, ${times(june, '2')}`,
+    }),
+  ).toBeFocused();
+  await toasts(page).getByRole('link', { name: 'Ver clase' }).focus();
+  await page.keyboard.press('Enter');
+  const detail = page.getByRole('dialog', { name: 'Clase', exact: true });
+  await expect(detail).toContainText(day(copy));
+  const classes = await read(page, 'classSessions.list', {
+    teacherId: teacher.id,
+  });
+  const created = classes.classSessions.find(
+    (c: { id: string }) => c.id !== id,
+  );
+  await expect(page).toHaveURL(new RegExp(`clase=${created.id}`));
+  await remove(page, id);
+  await remove(page, created.id);
+});
+
+test('"Eliminar" works by keyboard, keeps the focus in the list, and a second one opens', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const first = await makeTeacher(page);
+  const second = await makeTeacher(page);
+  await makeClass(page, first, undefined, june);
+  const other = await makeClass(page, second, undefined, june);
+  await page.goto('/clases');
+  await expect(rowOf(page, first)).toBeVisible();
+  await choose(page, rowOf(page, first), 2);
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText(
+    `¿Eliminar la clase de ${first.label}, ${day(june)}, ${times(june, '2')}?`,
+  );
+  await dialog.getByRole('button', { name: 'Eliminar clase' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(rowOf(page, first)).toHaveCount(0);
+  await expect(dialog).toBeHidden();
+  expect(
+    (await read(page, 'classSessions.list', { teacherId: first.id }))
+      .classSessions,
+  ).toEqual([]);
+  await page.waitForTimeout(100);
+  expect(
+    await page.evaluate(() =>
+      document
+        .querySelector('[aria-label="Lista de clases"]')!
+        .contains(document.activeElement),
+    ),
+  ).toBe(true);
+  await choose(page, rowOf(page, second), 2);
+  await expect(page.getByRole('alertdialog')).toContainText(second.label);
+  await remove(page, other.id);
+});
+
+test('a paid class cannot be edited or deleted from the menu, and says why', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await showFourRows(page);
+  const item = (name: string) => page.getByRole('menuitem', { name });
+  await menuOf(rows(page).nth(2)).click();
+  for (const name of ['Editar', 'Eliminar']) {
+    await expect(item(name)).toHaveAttribute('aria-disabled', 'true');
+    await expect(item(name)).toContainText(reason);
+  }
+  await expect(item('Duplicar')).not.toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await menuOf(rows(page).first()).click();
+  for (const name of ['Editar', 'Duplicar', 'Eliminar'])
+    await expect(item(name)).not.toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a failed read of "Editar" shows a notice that stays, and no form', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const teacher = await makeTeacher(page);
+  const { id } = await makeClass(page, teacher, undefined, june);
+  await page.goto('/clases');
+  await expect(rowOf(page, teacher)).toBeVisible();
+  await page.route(/classSessions\.detail/, (route) => route.abort());
+  await menuOf(rowOf(page, teacher)).click();
+  await page.getByRole('menuitem', { name: 'Editar' }).click();
+  await expect(toasts(page).getByText(failedText)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  /** The default of a toast is 5 s. */
+  await page.waitForTimeout(6000);
+  await expect(toasts(page).getByText(failedText)).toBeVisible();
+  await page.unroute(/classSessions\.detail/);
+  await remove(page, id);
+});
+
+for (const colorScheme of themes)
+  test(`the open menu of a paid class passes axe and fits 1440 and 320 px, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await showFourRows(page);
+      await menuOf(rows(page).nth(2)).click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await expectAccessible(page, '[role=menu]');
+      await expectNoSidewaysScroll(page);
+    }
+  });
+
+test('the latest press wins when a slow read of "Editar" answers late', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [a, b] = [await makeTeacher(page), await makeTeacher(page)] as [
+    Person,
+    Person,
+  ];
+  const first = await makeClass(page, a, undefined, june);
+  const second = await makeClass(page, b, undefined, june);
+  await page.goto('/clases');
+  await expect(rowOf(page, a)).toBeVisible();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/classSessions\.detail/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const answered = page.waitForResponse(/classSessions\.detail/);
+  await menuOf(rowOf(page, a)).click();
+  await page.getByRole('menuitem', { name: 'Editar' }).click();
+  await menuOf(rowOf(page, b)).click();
+  await page.getByRole('menuitem', { name: 'Eliminar' }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Cancelar' })
+    .click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  release();
+  await answered;
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await remove(page, first.id);
+  await remove(page, second.id);
+});

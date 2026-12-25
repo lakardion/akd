@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
 import { cn } from 'cn';
-import { Lock } from 'lucide-react';
+import { CalendarPlus, Lock, Pencil, Trash2 } from 'lucide-react';
 import { Fragment } from 'react';
 import type { AppRouter } from '../server/router/index.ts';
 import {
@@ -12,6 +12,8 @@ import {
   nearDay,
   times,
 } from '../format.ts';
+import { ActionsMenu } from './actions-menu.tsx';
+import { classSubject } from './class-detail.tsx';
 import { DateText, DebtMark, Hours, Money, PersonName } from './values.tsx';
 
 export type ClassRow =
@@ -42,9 +44,9 @@ export function ClassStudents({
   ));
 }
 
-/** From `xl` up a row is one line of seven columns. Below it a row is a card. */
+/** From `xl` up a row is one line of eight columns. Below it a row is a card. */
 const columns =
-  'xl:grid-cols-[10rem_8rem_minmax(8rem,1fr)_minmax(0,1.7fr)_5rem_11.5rem_9rem]';
+  'xl:grid-cols-[10rem_8rem_minmax(8rem,1fr)_minmax(0,1.7fr)_5rem_11.5rem_9rem_3.5rem]';
 
 const headCell =
   'px-3 py-2.5 text-sm font-semibold first:border-r-2 first:border-axis first:pl-6';
@@ -61,6 +63,46 @@ const heads = [
 
 /** The classes of a cell that sits in its own column from `xl` up. */
 const cell = 'px-4 xl:col-span-1 xl:row-start-1 xl:px-3 xl:py-3';
+
+export type ClassAction = 'edit' | 'copy' | 'delete';
+
+/** The "⋯" menu of a row. A paid class cannot be edited or deleted. */
+function ClassMenu({
+  row,
+  onOpen,
+}: {
+  row: ClassRow;
+  onOpen: (type: ClassAction, row: ClassRow) => void;
+}) {
+  const reason = row.locked
+    ? 'Está pagada al profesor. Primero deshacé el pago.'
+    : undefined;
+  return (
+    <ActionsMenu
+      label={`Acciones de la clase de ${classSubject(row)}`}
+      actions={[
+        {
+          label: 'Editar',
+          icon: <Pencil aria-hidden />,
+          onSelect: () => onOpen('edit', row),
+          reason,
+        },
+        {
+          label: 'Duplicar',
+          icon: <CalendarPlus aria-hidden />,
+          onSelect: () => onOpen('copy', row),
+        },
+        {
+          label: 'Eliminar',
+          icon: <Trash2 aria-hidden />,
+          onSelect: () => onOpen('delete', row),
+          destructive: true,
+          reason,
+        },
+      ]}
+    />
+  );
+}
 
 const TeacherPayment = ({ row }: { row: ClassRow }) => {
   /** A class with no students never gets paid. */
@@ -82,7 +124,13 @@ const TeacherPayment = ({ row }: { row: ClassRow }) => {
 };
 
 /** The classes, newest first, with the day in the margin of its first row. */
-export function ClassTable({ rows }: { rows: ClassRow[] }) {
+export function ClassTable({
+  rows,
+  onOpen,
+}: {
+  rows: ClassRow[];
+  onOpen: (type: ClassAction, row: ClassRow) => void;
+}) {
   return (
     <table role="table" className="block w-full">
       <caption className="sr-only">Clases, con sus alumnos y su deuda</caption>
@@ -96,6 +144,9 @@ export function ClassTable({ rows }: { rows: ClassRow[] }) {
               {name}
             </th>
           ))}
+          <th role="columnheader" className={headCell}>
+            <span className="sr-only">Acciones</span>
+          </th>
         </tr>
       </thead>
       <tbody role="rowgroup" className="block xl:border-b">
@@ -121,14 +172,14 @@ export function ClassTable({ rows }: { rows: ClassRow[] }) {
               key={row.id}
               role="row"
               className={cn(
-                'relative grid grid-cols-[minmax(0,1fr)_auto] items-start border-b pb-3 hover:bg-accent xl:border-b-0 xl:pb-0',
+                'relative grid grid-cols-[minmax(0,1fr)_auto_3.25rem] items-start border-b pb-3 hover:bg-accent xl:border-b-0 xl:pb-0',
                 columns,
               )}
             >
               <td
                 role="cell"
                 className={cn(
-                  'relative z-1 col-span-2 col-start-1 row-start-1 border-y border-axis bg-muted px-4 py-1.5 font-bold xl:col-span-1 xl:col-start-1 xl:self-stretch xl:border-y-0 xl:border-r-2 xl:bg-background xl:py-3 xl:pl-6',
+                  'relative z-1 col-span-3 col-start-1 row-start-1 border-y border-axis bg-muted px-4 py-1.5 font-bold xl:col-span-1 xl:col-start-1 xl:self-stretch xl:border-y-0 xl:border-r-2 xl:bg-background xl:py-3 xl:pl-6',
                   isDayStart ? i > 0 && 'xl:border-t' : 'max-xl:sr-only',
                 )}
               >
@@ -181,7 +232,7 @@ export function ClassTable({ rows }: { rows: ClassRow[] }) {
                 className={cn(
                   cell,
                   line,
-                  'col-span-2 col-start-1 row-start-4 text-sm [overflow-wrap:anywhere] text-muted-foreground xl:col-start-4',
+                  'col-span-3 col-start-1 row-start-4 text-sm [overflow-wrap:anywhere] text-muted-foreground xl:col-start-4',
                 )}
               >
                 <ClassStudents students={row.students} />
@@ -201,7 +252,7 @@ export function ClassTable({ rows }: { rows: ClassRow[] }) {
                 className={cn(
                   cell,
                   line,
-                  'col-start-2 row-start-5 pt-2 text-right xl:col-start-6',
+                  'col-span-2 col-start-2 row-start-5 pt-2 text-right xl:col-start-6',
                 )}
               >
                 {owes && (
@@ -219,6 +270,18 @@ export function ClassTable({ rows }: { rows: ClassRow[] }) {
                 )}
               >
                 <TeacherPayment row={row} />
+              </td>
+              <td
+                role="cell"
+                className={cn(
+                  line,
+                  'col-start-3 row-span-2 row-start-2 pt-1 pr-2 xl:col-start-8 xl:row-span-1 xl:row-start-1 xl:px-2 xl:py-0.5',
+                )}
+              >
+                {/** Only the button is above the press area of the row. */}
+                <div className="relative z-1 w-fit xl:[&_button]:scroll-mt-14">
+                  <ClassMenu row={row} onOpen={onOpen} />
+                </div>
               </td>
             </tr>
           );
