@@ -136,25 +136,25 @@ function Entries({ rows, axis }: { rows: ClassRow[]; axis: Axis }) {
 }
 
 function Band({
-  day,
+  date,
   rows,
   axis,
-  todayRef,
+  bandRef,
 }: {
-  day: string;
+  date: string;
   rows: ClassRow[];
   axis: Axis;
-  todayRef: RefObject<HTMLElement | null>;
+  bandRef?: RefObject<HTMLElement | null>;
 }) {
-  const isToday = day === isoDay();
+  const isToday = date === isoDay();
   const now = hourNow();
   const hourSum = rows.reduce((sum, row) => sum + Number(row.hours), 0);
-  const weekday = weekdayName(instant(day));
-  const number = Number(day.slice(8));
+  const weekday = weekdayName(instant(date));
+  const number = Number(date.slice(8));
   return (
     <section
-      ref={isToday ? todayRef : undefined}
-      aria-label={`${weekday} ${number} de ${monthName(day.slice(0, 7))}, ${classesText(rows.length)}`}
+      ref={bandRef}
+      aria-label={`${weekday} ${number} de ${monthName(date.slice(0, 7))}, ${classesText(rows.length)}`}
       className={`grid grid-cols-[9rem_1fr] border-b ${belowHeads} ${isToday ? '[--band:var(--accent)]' : '[--band:var(--background)]'}`}
     >
       <div className="border-r-2 border-axis bg-(--band) py-3 pr-2 pl-6 text-sm text-muted-foreground">
@@ -225,25 +225,32 @@ const ScheduleSkeleton = () => (
   </Skeleton>
 );
 
-/** The seven days of this week, each as a band with its classes on the hours of the day. `focusSection` gets the focus back to the region when the load is tried again. */
-export function Schedule({ focusSection }: { focusSection: () => void }) {
-  const monday = mondayOf(isoDay());
+/** The seven days of the week of `day`, or of this week, each as a band with its classes on the hours of the day. `focusSection` gets the focus back to the region when the load is tried again. */
+export function Schedule({
+  day,
+  focusSection,
+}: {
+  day?: string;
+  focusSection: () => void;
+}) {
+  const shown = day ?? isoDay();
+  const monday = mondayOf(shown);
   const week = useQuery(
     trpc.classSessions.range.queryOptions({
       from: instant(monday),
       to: instant(addDays(monday, 7)),
     }),
   );
-  const today = useRef<HTMLElement>(null);
+  const target = useRef<HTMLElement>(null);
   const hasBands = week.data !== undefined;
   /** The router scrolls when the page has rendered, so this comes a frame later and wins. */
   useEffect(() => {
     if (!hasBands) return;
     const frame = requestAnimationFrame(() =>
-      today.current?.scrollIntoView({ block: 'start' }),
+      target.current?.scrollIntoView({ block: 'start' }),
     );
     return () => cancelAnimationFrame(frame);
-  }, [hasBands]);
+  }, [hasBands, monday, day]);
   const error = week.error && (
     <div className="px-6">
       <ErrorState
@@ -291,14 +298,14 @@ export function Schedule({ focusSection }: { focusSection: () => void }) {
         </div>
       </div>
       {Array.from({ length: 7 }, (_, i) => {
-        const day = addDays(monday, i);
+        const date = addDays(monday, i);
         return (
           <Band
-            key={day}
-            day={day}
-            rows={rows.filter((row) => isoDay(row.date) === day)}
+            key={date}
+            date={date}
+            rows={rows.filter((row) => isoDay(row.date) === date)}
             axis={axis}
-            todayRef={today}
+            bandRef={date === shown ? target : undefined}
           />
         );
       })}

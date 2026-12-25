@@ -62,7 +62,7 @@ const showFourRows = async (page: Page) => {
     { classSessions: fourRows, nextCursor: null },
     fourRows.map((_, i) => `classSessions.${i}.date`),
   );
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rows(page)).toHaveCount(4);
 };
 
@@ -76,7 +76,7 @@ test('"Cargar más" keeps the order and the focus, and the head stays in view', 
     await read(page, 'classSessions.list', { cursor: 3 }),
   ];
   expect(pages[2].classSessions.length).toBeGreaterThan(0);
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   const more = page.getByRole('button', { name: 'Cargar más' });
   await expect(rows(page)).toHaveCount(pages[0].classSessions.length);
   await more.focus();
@@ -136,7 +136,7 @@ test('"Cargar más" keeps the order and the focus, and the head stays in view', 
 
 test('a link focused by keyboard stays below the head', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 400 });
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await page.getByRole('button', { name: 'Cargar más' }).click();
   await expect(rows(page)).toHaveCount(30);
   const link = rows(page).nth(10).getByRole('link');
@@ -202,7 +202,7 @@ test('with no class it says so', async ({ page }) => {
     classSessions: [],
     nextCursor: null,
   });
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(page.getByText('Todavía no hay clases.')).toBeVisible();
 });
 
@@ -211,7 +211,7 @@ for (const width of [1440, 375])
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/clases');
+    await page.goto('/clases?vista=lista');
     const row = rows(page).first();
     await expect(row).toBeVisible();
     const box = (await row.boundingBox())!;
@@ -258,7 +258,7 @@ const showNearRows = async (page: Page) => {
     { classSessions: data, nextCursor: null },
     data.map((_, i) => `classSessions.${i}.date`),
   );
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rows(page)).toHaveCount(3);
 };
 
@@ -296,7 +296,7 @@ test('the last page ends the list and keeps the focus in it', async ({
     { classSessions: fourRows, nextCursor: 2 },
     paths(4),
   );
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rows(page)).toHaveCount(4);
   const last = makeRow(instant('2019-01-02', '10:00'), '1.00', [noDebt]);
   await answer(
@@ -327,7 +327,7 @@ test('the focus stays where the user put it when the list ends', async ({
     { classSessions: [fourRows[0]!], nextCursor: 2 },
     ['classSessions.0.date'],
   );
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rows(page)).toHaveCount(1);
   await answer(
     page,
@@ -360,7 +360,7 @@ test('a failed load can be tried again, and a failed refresh keeps the rows', as
   await page.route(listCall, (route) =>
     isDown ? route.abort() : route.continue(),
   );
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(region.getByRole('alert')).toHaveText(failedText);
   isDown = false;
   await region.getByRole('button', { name: 'Reintentar' }).click();
@@ -387,7 +387,7 @@ for (const colorScheme of themes)
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 320, height: 900 });
     const region = listOf(page);
-    await page.goto('/clases');
+    await page.goto('/clases?vista=lista');
     await expect(rows(page)).toHaveCount(15);
     const more = region.getByRole('button', { name: 'Cargar más' });
     let isDown = true;
@@ -445,7 +445,7 @@ test('"Editar" works by keyboard, keeps the focus on the menu, and the menu open
   await page.setViewportSize({ width: 1440, height: 900 });
   const teacher = await makeTeacher(page);
   const { id } = await makeClass(page, teacher, undefined, june);
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   const row = rowOf(page, teacher);
   await expect(row).toBeVisible();
   await choose(page, row, 0);
@@ -480,7 +480,7 @@ test('"Duplicar" works by keyboard, and "Ver clase" opens the copy', async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   const teacher = await makeTeacher(page);
   const { id } = await makeClass(page, teacher, undefined, june);
-  await page.goto(`/clases?profesor=${teacher.id}`);
+  await page.goto(`/clases?vista=lista&profesor=${teacher.id}`);
   const row = rowOf(page, teacher);
   await expect(row).toBeVisible();
   await choose(page, row, 1);
@@ -512,7 +512,16 @@ test('"Duplicar" works by keyboard, and "Ver clase" opens the copy', async ({
     (c: { id: string }) => c.id !== id,
   );
   /** The copy can be out of the filter, so the link drops it. */
-  await expect(page).toHaveURL(new RegExp(`/clases\\?clase=${created.id}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/clases\\?clase=${created.id}&dia=2099-06-17$`),
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('region', { name: /^miércoles 17 de junio/ })
+      .getByRole('link', { name: new RegExp(teacher.lastName) }),
+  ).toBeVisible();
   await remove(page, id);
   await remove(page, created.id);
 });
@@ -525,7 +534,7 @@ test('"Eliminar" works by keyboard, keeps the focus in the list, and a second on
   const second = await makeTeacher(page);
   await makeClass(page, first, undefined, june);
   const other = await makeClass(page, second, undefined, june);
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rowOf(page, first)).toBeVisible();
   await choose(page, rowOf(page, first), 2);
   const dialog = page.getByRole('alertdialog');
@@ -577,7 +586,7 @@ test('a failed read of "Editar" shows a notice that stays, and no form', async (
   await page.setViewportSize({ width: 1440, height: 900 });
   const teacher = await makeTeacher(page);
   const { id } = await makeClass(page, teacher, undefined, june);
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rowOf(page, teacher)).toBeVisible();
   await page.route(/classSessions\.detail/, (route) => route.abort());
   await menuOf(rowOf(page, teacher)).click();
@@ -616,7 +625,7 @@ test('the latest press wins when a slow read of "Editar" answers late', async ({
   ];
   const first = await makeClass(page, a, undefined, june);
   const second = await makeClass(page, b, undefined, june);
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rowOf(page, a)).toBeVisible();
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -706,7 +715,7 @@ const holdList = async (page: Page) => {
 test('each filter narrows the list as the API does', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { teacherId, student } = await unpaidWithStudent(page);
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rows(page).first()).toBeVisible();
   await teacherField(page).selectOption(teacherId);
   await expect(page).toHaveURL(new RegExp(`profesor=${teacherId}`));
@@ -718,7 +727,7 @@ test('each filter narrows the list as the API does', async ({ page }) => {
   await page.getByRole('option', { name: fullName(student) }).click();
   await expect(page).toHaveURL(new RegExp(`alumno=${student.id}`));
   await expectShown(page, { teacherId, paid: false, studentId: student.id });
-  await page.goto('/clases?pago=pagada');
+  await page.goto('/clases?vista=lista&pago=pagada');
   await expect(payField(page)).toHaveValue('pagada');
   await expectShown(page, { paid: true });
 });
@@ -745,7 +754,7 @@ test('"Cargar más" keeps the order with a filter, and "Back" and the close of t
   const expected = [...first!.classSessions, ...second.classSessions].map(
     (row: Row) => row.id,
   );
-  await page.goto(`/clases?profesor=${teacherId}`);
+  await page.goto(`/clases?vista=lista&profesor=${teacherId}`);
   await expect(rows(page)).toHaveCount(first!.classSessions.length);
   await listOf(page).getByRole('button', { name: 'Cargar más' }).focus();
   await page.keyboard.press('Enter');
@@ -753,7 +762,9 @@ test('"Cargar más" keeps the order with a filter, and "Back" and the close of t
   await rows(page).first().getByRole('link').click();
   await expect(page).toHaveURL(/clase=/);
   await page.keyboard.press('Escape');
-  await expect(page).toHaveURL(new RegExp(`\\?profesor=${teacherId}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`\\?vista=lista&profesor=${teacherId}$`),
+  );
   await page.getByRole('link', { name: 'Alumnos' }).click();
   await expect(page).toHaveURL(/\/alumnos/);
   await page.locator('a[href^="/alumnos/"]').first().click();
@@ -761,7 +772,9 @@ test('"Cargar más" keeps the order with a filter, and "Back" and the close of t
   await page.goBack();
   await expect(page).toHaveURL(/\/alumnos$/);
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`\\?profesor=${teacherId}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`\\?vista=lista&profesor=${teacherId}$`),
+  );
   await expect(teacherField(page)).toHaveValue(teacherId);
   await expect.poll(() => shownIds(page)).toEqual(expected);
 });
@@ -771,7 +784,7 @@ test('with no match it says so, and "Limpiar filtros" keeps the text until every
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const teacher = await makeTeacher(page);
-  await page.goto(`/clases?profesor=${teacher.id}`);
+  await page.goto(`/clases?vista=lista&profesor=${teacher.id}`);
   await expect(
     page.getByText('Ninguna clase coincide con los filtros.'),
   ).toBeVisible();
@@ -785,7 +798,7 @@ test('with no match it says so, and "Limpiar filtros" keeps the text until every
   await expect(rows(page).first()).toBeVisible();
   await expectShown(page);
   await expect(listOf(page)).toBeFocused();
-  await expect(page).toHaveURL(/\/clases$/);
+  await expect(page).toHaveURL(/\/clases\?vista=lista$/);
 });
 
 test('a mouse press on "Limpiar filtros" while somebody types in "Alumno" still clears the filters', async ({
@@ -794,7 +807,9 @@ test('a mouse press on "Limpiar filtros" while somebody types in "Alumno" still 
   await page.setViewportSize({ width: 1440, height: 900 });
   const teacher = await makeTeacher(page);
   const student = await makeStudent(page);
-  await page.goto(`/clases?profesor=${teacher.id}&alumno=${student.id}`);
+  await page.goto(
+    `/clases?vista=lista&profesor=${teacher.id}&alumno=${student.id}`,
+  );
   const clear = page.getByRole('button', { name: 'Limpiar filtros' });
   await expect(clear).toBeVisible();
   await expect(studentField(page)).toHaveValue(student.label);
@@ -804,7 +819,7 @@ test('a mouse press on "Limpiar filtros" while somebody types in "Alumno" still 
   await page.mouse.down();
   await expect(page).toHaveURL((url) => !url.searchParams.has('alumno'));
   await page.mouse.up();
-  await expect(page).toHaveURL(/\/clases$/);
+  await expect(page).toHaveURL(/\/clases\?vista=lista$/);
   await expectShown(page);
 });
 
@@ -814,7 +829,7 @@ test('the old rows are dimmed while a new filter loads, with no end text', async
   await page.setViewportSize({ width: 1440, height: 900 });
   const teacher = await makeTeacher(page);
   const { id } = await makeClass(page, teacher, undefined, june);
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(rows(page)).toHaveCount(15);
   await expect(listOf(page)).toHaveCSS('opacity', '1');
   const release = await holdList(page);
@@ -839,7 +854,7 @@ test('an inactive teacher and student can still be chosen', async ({
   const student = await makeStudent(page);
   await post(page, 'teachers.active', { id: teacher.id, isActive: false });
   await post(page, 'students.active', { id: student.id, isActive: false });
-  await page.goto('/clases');
+  await page.goto('/clases?vista=lista');
   await expect(
     teacherField(page).getByRole('option', {
       name: `${teacher.label} (inactivo)`,
@@ -850,7 +865,7 @@ test('an inactive teacher and student can still be chosen', async ({
 });
 
 test('a bad address shows every class with empty filters', async ({ page }) => {
-  await page.goto('/clases?profesor=x&alumno=x&pago=x');
+  await page.goto('/clases?vista=lista&profesor=x&alumno=x&pago=x');
   await expectShown(page);
   await expect(teacherField(page)).toHaveValue('');
   await expect(studentField(page)).toHaveValue('');
@@ -862,7 +877,7 @@ test('an unknown teacher and student say so, and "Limpiar filtros" takes them aw
 }) => {
   isRefusing = true;
   const id = crypto.randomUUID();
-  await page.goto(`/clases?profesor=${id}&alumno=${id}`);
+  await page.goto(`/clases?vista=lista&profesor=${id}&alumno=${id}`);
   await expect(teacherField(page).locator('option:checked')).toHaveText(
     'Profesor desconocido',
   );
@@ -870,7 +885,7 @@ test('an unknown teacher and student say so, and "Limpiar filtros" takes them aw
   await page.getByRole('button', { name: 'Limpiar filtros' }).click();
   await expect(page.getByText('Alumno desconocido.')).toHaveCount(0);
   await expect(teacherField(page)).toHaveValue('');
-  expect(searchOf(page)).toBe('');
+  expect(searchOf(page)).toBe('?vista=lista');
 });
 
 test('a failed list of teachers shows an error under the field, and "Reintentar" loads it', async ({
@@ -884,7 +899,9 @@ test('a failed list of teachers shows an error under the field, and "Reintentar"
     isDown ? route.abort() : route.continue(),
   );
   await page.route(/students\.single/, (route) => route.abort());
-  await page.goto(`/clases?profesor=${row.teacherId}&alumno=${student.id}`);
+  await page.goto(
+    `/clases?vista=lista&profesor=${row.teacherId}&alumno=${student.id}`,
+  );
   /** The list of classes can fail with the teachers, in one batch, so the error is looked for in the box of the field. */
   const box = page
     .getByRole('group')
@@ -908,6 +925,11 @@ test('a failed list of teachers shows an error under the field, and "Reintentar"
   await expect(teacherField(page)).toBeFocused();
 });
 
+/** The list view, with the student `id` in the address, or with none. */
+const onStudent = (id: string | null) => (url: URL) =>
+  url.searchParams.get('alumno') === id &&
+  url.searchParams.get('vista') === 'lista';
+
 test('the student field follows the address, and typing without a choice drops the filter', async ({
   page,
 }) => {
@@ -915,39 +937,39 @@ test('the student field follows the address, and typing without a choice drops t
     Person,
     Person,
   ];
-  await page.goto(`/clases?alumno=${a.id}`);
+  await page.goto(`/clases?vista=lista&alumno=${a.id}`);
   const field = studentField(page);
   await expect(field).toHaveValue(a.label);
   const length = await historyLength(page);
   await field.pressSequentially('x');
   await page.keyboard.press('Escape');
   await expect(field).toHaveValue(a.label);
-  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+  await expect(page).toHaveURL(onStudent(a.id));
   expect(await historyLength(page)).toBe(length);
 
   await field.fill(b.lastName);
   await page.getByRole('option', { name: b.label }).click();
-  await expect(page).toHaveURL((url) => url.search === `?alumno=${b.id}`);
+  await expect(page).toHaveURL(onStudent(b.id));
   await expect(field).toHaveValue(b.label);
   expect(await historyLength(page)).toBe(length + 1);
   /** "Back" brings A in while somebody types, so Escape must not bring B back. */
   await field.pressSequentially('x');
   const answered = page.waitForResponse(/students\.single/);
   await page.goBack();
-  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+  await expect(page).toHaveURL(onStudent(a.id));
   await answered;
   /** The placeholder says "Cargando…" until A is in the field. */
   await expect(field).toHaveAttribute('placeholder', 'Buscar alumno');
   await page.keyboard.press('Escape');
   await expect(field).toHaveValue(a.label);
-  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+  await expect(page).toHaveURL(onStudent(a.id));
 
   await field.fill('zzz');
   await page.keyboard.press('Tab');
   await expect(field).toHaveValue('');
-  await expect(page).toHaveURL((url) => url.search === '');
+  await expect(page).toHaveURL(onStudent(null));
   await page.goBack();
-  await expect(page).toHaveURL((url) => url.search === `?alumno=${a.id}`);
+  await expect(page).toHaveURL(onStudent(a.id));
   await expect(field).toHaveValue(a.label);
 
   await field.fill(b.lastName);
@@ -968,14 +990,14 @@ for (const colorScheme of themes)
       await page.setViewportSize({ width, height: 900 });
       isRefusing = false;
       await page.goto(
-        `/clases?profesor=${teacherId}&alumno=${student.id}&pago=impaga`,
+        `/clases?vista=lista&profesor=${teacherId}&alumno=${student.id}&pago=impaga`,
       );
       await expect(rows(page).first()).toBeVisible();
       await expect(studentField(page)).toHaveValue(fullName(student));
       await expectAccessible(page);
       await expectNoSidewaysScroll(page);
       isRefusing = true;
-      await page.goto(`/clases?alumno=${crypto.randomUUID()}`);
+      await page.goto(`/clases?vista=lista&alumno=${crypto.randomUUID()}`);
       await expect(page.getByText('Alumno desconocido.')).toBeVisible();
       await expect(
         page.getByText('Ninguna clase coincide con los filtros.'),

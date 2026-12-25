@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 /** The module is loaded in Tokyo, so a formatter with no zone shows up. */
 process.env.TZ = 'Asia/Tokyo';
-const { instant } = await import('../src/format.ts');
+const { instant, isoDay } = await import('../src/format.ts');
 const schedule = await import('../src/schedule.ts');
 
 const at = (time: string, hours: string, day = '2026-12-24') => ({
@@ -77,4 +77,21 @@ test('mondayOf gives the Monday of the week', () => {
   assert.equal(schedule.mondayOf('2026-12-24'), '2026-12-21');
   assert.equal(schedule.mondayOf('2027-01-01'), '2026-12-28');
   assert.equal(schedule.mondayOf('2027-01-03'), '2026-12-28');
+});
+
+test('weekText gives the days of a week, with the months and the year', () => {
+  const year = (n: number) =>
+    n === Number(isoDay().slice(0, 4)) ? '' : ` ${n}`;
+  assert.equal(
+    schedule.weekText('2029-03-05'),
+    `5 al 11 de marzo${year(2029)}`,
+  );
+  assert.equal(
+    schedule.weekText('2029-04-30'),
+    `30 de abril${year(2029)} al 6 de mayo${year(2029)}`,
+  );
+  assert.equal(
+    schedule.weekText('2029-12-31'),
+    `31 de diciembre${year(2029)} al 6 de enero${year(2030)}`,
+  );
 });

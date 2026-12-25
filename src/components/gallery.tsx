@@ -11,6 +11,7 @@ import {
 import { ActionsMenu } from './actions-menu.tsx';
 import { ButtonLink } from './button-link.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { DateSteps } from './date-steps.tsx';
 import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
 import { MonthHistory } from './month-history.tsx';
@@ -296,9 +297,16 @@ function FieldsDemo() {
 
 function ChoicesDemo() {
   const [month, setMonth] = useState(thisMonth);
+  const [day, setDay] = useState<string>();
   return (
     <>
       <MonthPicker value={month} onChange={setMonth} />
+      <DateSteps
+        day={day}
+        isWeek={false}
+        onChange={setDay}
+        onAll={() => setDay(undefined)}
+      />
       <Separator />
       <Label>
         <Checkbox defaultChecked /> Clase del 24/12

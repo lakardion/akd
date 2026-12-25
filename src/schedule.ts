@@ -1,4 +1,4 @@
-import { classEnd, instant, isoDay } from './format.ts';
+import { classEnd, instant, isoDay, monthName } from './format.ts';
 
 /** Moves a `yyyy-MM-dd` by days. */
 export const addDays = (day: string, by: number) =>
@@ -42,4 +42,12 @@ export const stack = (
     placed.push({ from, to, top, end: top + height + gap });
   }
   return placed;
+};
+
+/** `21 al 27 de diciembre`, or `28 de diciembre al 3 de enero 2027` over two months. */
+export const weekText = (monday: string) => {
+  const sunday = addDays(monday, 6);
+  const [from, to] = [monday, sunday].map((day) => monthName(day.slice(0, 7)));
+  const first = Number(monday.slice(8));
+  return `${from === to ? first : `${first} de ${from}`} al ${Number(sunday.slice(8))} de ${to}`;
 };

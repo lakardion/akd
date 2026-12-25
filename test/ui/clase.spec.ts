@@ -84,7 +84,7 @@ const payClass = (page: Page, teacherId: string, id: string) =>
 
 /** Opens the detail from the row. */
 const openDetail = async (page: Page, teacher: Person) => {
-  await page.goto(`/clases?profesor=${teacher.id}`);
+  await page.goto(`/clases?vista=lista&profesor=${teacher.id}`);
   await page
     .getByRole('row')
     .filter({ hasText: fullName(teacher) })
@@ -527,7 +527,9 @@ test('"Eliminar" names the class and its debt, deletes it and keeps the focus on
     page.getByText(`Eliminaste la clase de ${subject}.`),
   ).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`/clases\\?profesor=${teacher.id}$`));
+  await expect(page).toHaveURL(
+    new RegExp(`/clases\\?vista=lista&profesor=${teacher.id}$`),
+  );
   expect(await classesOf(page, teacher.id)).toEqual([]);
   expect(asked).toEqual([]);
   await page.waitForTimeout(600);
@@ -890,7 +892,7 @@ for (const colorScheme of themes)
     }
   });
 
-test('"Ver clase" of a class added from the page of a student opens it in the list', async ({
+test('"Ver clase" of a class added from the page of a student opens it in the schedule', async ({
   page,
 }) => {
   const student = await makeStudent(page);
@@ -919,8 +921,6 @@ test('"Ver clase" of a class added from the page of a student opens it in the li
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.waitForTimeout(100);
-  await expect(
-    page.getByRole('region', { name: 'Lista de clases' }),
-  ).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Horario' })).toBeFocused();
   await post(page, 'classSessions.delete', { id });
 });
