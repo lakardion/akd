@@ -1,12 +1,14 @@
-import type { Kysely, Updateable } from 'kysely';
+import { sql, type Kysely, type Updateable } from 'kysely';
 import { z } from 'zod';
 import type { Database, StudentTable } from '../db/schema.ts';
 import { lockStudents, refuse } from '../ledger.ts';
 import {
   cursor,
   inMonth,
+  isGiven,
   month,
   nameContains,
+  plain,
   readPage,
   searchText,
 } from './queries.ts';
@@ -54,6 +56,54 @@ const withAccount = (db: Kysely<Database>) =>
     .selectFrom('student')
     .innerJoin('student_account', 'student_id', 'student.id');
 
+/**
+ * One row for each student, with the account. The coming debt is the part of
+ * the unpaid debt that is in classes that are not given.
+ */
+const studentRows = (db: Kysely<Database>) =>
+  withAccount(db)
+    .leftJoin(
+      db
+        .selectFrom('student_debt')
+        .innerJoin(
+          'class_session',
+          'class_session.id',
+          'student_debt.class_session_id',
+        )
+        .where('student_debt.payment_id', 'is', null)
+        .groupBy('student_debt.student_id')
+        .select([
+          'student_debt.student_id',
+          sql<number>`count(*)::int`.as('classes'),
+          sql<Date>`min(class_session.date)`.as('since'),
+          sql<string>`sum(student_debt.hours) filter (where not ${isGiven})`.as(
+            'coming_hours',
+          ),
+          sql<string>`sum(round(student_debt.hours * student_debt.rate, 2)) filter (where not ${isGiven})`.as(
+            'coming_amount',
+          ),
+        ])
+        .as('debt'),
+      'debt.student_id',
+      'student.id',
+    )
+    .select([
+      'student.id',
+      'student.name',
+      'student.last_name as lastName',
+      'student.university',
+      'student.faculty',
+      'student.course',
+      'student.is_active as isActive',
+      'student_account.balance',
+      'student_account.debt_hours as debtHours',
+      'student_account.debt_amount as debtAmount',
+      sql<string>`coalesce(debt.coming_hours, 0.00)`.as('comingDebtHours'),
+      sql<string>`coalesce(debt.coming_amount, 0.00)`.as('comingDebtAmount'),
+      sql<number>`coalesce(debt.classes, 0)`.as('debtClasses'),
+      sql<Date | null>`debt.since`.as('debtSince'),
+    ]);
+
 export const studentsRouter = router({
   /** An infinite query adds `direction` to the input, so it is not strict. */
   allSearch: procedure
@@ -86,20 +136,15 @@ export const studentsRouter = router({
       );
       return { students: rows, nextCursor };
     }),
+  list: procedure.query(({ ctx }) =>
+    studentRows(ctx.db)
+      .orderBy(plain(sql`student.last_name`))
+      .orderBy(plain(sql`student.name`))
+      .orderBy('student.id')
+      .execute(),
+  ),
   single: procedure.input(studentId).query(async ({ ctx, input }) => {
-    const student = await withAccount(ctx.db)
-      .select([
-        'student.id',
-        'student.name',
-        'student.last_name as lastName',
-        'student.university',
-        'student.faculty',
-        'student.course',
-        'student.is_active as isActive',
-        'student_account.balance',
-        'student_account.debt_hours as debtHours',
-        'student_account.debt_amount as debtAmount',
-      ])
+    const student = await studentRows(ctx.db)
       .where('student.id', '=', input.id)
       .executeTakeFirst();
     if (!student) throw refuse('El alumno no existe.');

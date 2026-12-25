@@ -480,10 +480,10 @@ export async function deleteClassSession(
 }
 
 /**
- * The classes that the teacher can be paid for, oldest first. The join leaves
- * out a class with no students. Each total is rounded before any sum.
+ * The unpaid classes of all teachers. The join leaves out a class with no
+ * students. Each total is rounded before any sum.
  */
-export function unpaidClassSessions(db: Db, teacherId: string) {
+export function allUnpaidClassSessions(db: Db) {
   return db
     .selectFrom('class_session')
     .innerJoin(
@@ -501,9 +501,14 @@ export function unpaidClassSessions(db: Db, teacherId: string) {
         'total',
       ),
     ])
-    .where('class_session.teacher_id', '=', teacherId)
     .where('class_session.teacher_payment_id', 'is', null)
-    .groupBy('class_session.id')
+    .groupBy('class_session.id');
+}
+
+/** The classes that the teacher can be paid for, oldest first. */
+export function unpaidClassSessions(db: Db, teacherId: string) {
+  return allUnpaidClassSessions(db)
+    .where('class_session.teacher_id', '=', teacherId)
     .orderBy('class_session.date')
     .orderBy('class_session.id');
 }
