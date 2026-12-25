@@ -2,10 +2,19 @@ import { expect, type Page } from '@playwright/test';
 import { fullName, instant } from '../../src/format.ts';
 
 const headers = { 'X-Requested-With': 'XMLHttpRequest' };
+/** Tells superjson which paths are dates. */
+const datesMeta = (dates: string[]) => ({
+  values: Object.fromEntries(dates.map((d) => [d, ['Date']])),
+});
 
-export const read = async (page: Page, proc: string, input?: object) => {
+export const read = async (
+  page: Page,
+  proc: string,
+  input?: object,
+  dates: string[] = [],
+) => {
   const query = input
-    ? `?input=${encodeURIComponent(JSON.stringify({ json: input }))}`
+    ? `?input=${encodeURIComponent(JSON.stringify({ json: input, meta: datesMeta(dates) }))}`
     : '';
   const response = await page.request.get(`/api/trpc/${proc}${query}`, {
     headers,
@@ -23,7 +32,7 @@ export const post = async (
     headers,
     data: {
       json,
-      meta: { values: Object.fromEntries(dates.map((d) => [d, ['Date']])) },
+      meta: datesMeta(dates),
     },
   });
   expect(response.ok()).toBe(true);
@@ -111,7 +120,7 @@ export const answer = (
       result: {
         data: {
           json: data,
-          meta: { values: Object.fromEntries(dates.map((d) => [d, ['Date']])) },
+          meta: datesMeta(dates),
         },
       },
     };

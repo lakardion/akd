@@ -2,7 +2,14 @@ import { cn } from 'cn';
 import { useId, useState } from 'react';
 import { Controller } from 'react-hook-form';
 import { asTyped } from '../amounts.ts';
-import { day, fullName, hoursText, moneyText, times } from '../format.ts';
+import {
+  day,
+  fullName,
+  hoursText,
+  isoDay,
+  moneyText,
+  times,
+} from '../format.ts';
 import { client, errorText } from '../trpc.ts';
 import { showNearest } from './charge-sheet.tsx';
 import { DayField, ListField, TextField } from './fields.tsx';
@@ -95,7 +102,6 @@ function ListPrice({
               size="sm"
               disabled={!price || empty.length === 0}
               focusableWhenDisabled
-              className="aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:bg-muted aria-disabled:text-muted-foreground"
               onClick={() => {
                 if (!price) return;
                 for (const debtor of empty) debtor.setRate(asTyped(price.rate));
@@ -152,7 +158,10 @@ export function ClassSheet({
         ? undefined
         : {
             duration: 10_000,
-            action: { label: 'Ver clase', href: `/clases?clase=${id}` },
+            action: {
+              label: 'Ver clase',
+              href: `/clases?clase=${id}&dia=${isoDay(date)}`,
+            },
           },
     );
   });

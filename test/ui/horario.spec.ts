@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { hours, instant, times } from '../../src/format.ts';
+import { hours, instant, isoDay, times } from '../../src/format.ts';
+import { addDays } from '../../src/schedule.ts';
 import {
   answer,
   debt,
@@ -8,6 +9,7 @@ import {
   makeStudent,
   makeTeacher,
   noDebt,
+  read,
 } from './api.ts';
 import {
   expectAccessible,
@@ -198,7 +200,7 @@ test('"Horario" and "Lista" switch the view and keep the filter', async ({
   page,
 }) => {
   const teacher = await makeTeacher(page);
-  await page.goto(`/clases?profesor=${teacher.id}`);
+  await page.goto(`/clases?vista=lista&profesor=${teacher.id}`);
   const filters = page.getByLabel('Profesor', { exact: true });
   await expect(filters).toBeVisible();
   const view = page.getByRole('radio', { name: 'Horario' });
@@ -207,8 +209,10 @@ test('"Horario" and "Lista" switch the view and keep the filter', async ({
   await expect(schedule(page)).toBeVisible();
   await expect(filters).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`profesor=${teacher.id}`));
+  await expect(page).not.toHaveURL(/vista=/);
   await expect(view).toBeFocused();
   await page.getByRole('radio', { name: 'Lista' }).click();
+  await expect(page).toHaveURL(/vista=lista/);
   await expect(
     page.getByRole('region', { name: 'Lista de clases' }),
   ).toBeVisible();
@@ -243,15 +247,15 @@ for (const colorScheme of themes)
     }
   });
 
-/** The heads, today and the scroll of `main`, from the section "Horario". */
-const tops = (page: Page) =>
-  page.evaluate(() => {
+/** The heads, the band of a day and the scroll of `main`, from the section "Horario". */
+const tops = (page: Page, name: string) =>
+  page.evaluate((name) => {
     const section = document.querySelector('section[aria-label=Horario]');
     const rowBox = section?.querySelector(':scope > div[aria-hidden]');
-    const today = [...(section?.querySelectorAll('section') ?? [])].find(
-      (band) => band.getAttribute('aria-label')!.startsWith('jueves'),
+    const band = [...(section?.querySelectorAll('section') ?? [])].find((box) =>
+      box.getAttribute('aria-label')!.startsWith(name),
     );
-    if (!section || !rowBox || !today) return null;
+    if (!section || !rowBox || !band) return null;
     const rect = (box: Element | null) => box!.getBoundingClientRect();
     const main = document.querySelector('main')!;
     const row = rect(rowBox);
@@ -262,19 +266,19 @@ const tops = (page: Page) =>
       headBottom: rect(section.parentElement!.firstElementChild).bottom,
       rowTop: row.top,
       rowBottom: row.bottom,
-      todayTop: rect(today).top,
+      bandTop: rect(band).top,
     };
-  });
-/** The page head is at the top, the hours sit under it and today sits under the hours. */
-const expectOpenAtToday = (page: Page) =>
+  }, name);
+/** The page head is at the top, the hours sit under it and the band of the day sits under the hours. */
+const expectOpenAt = (page: Page, name = 'jueves') =>
   expect
     .poll(async () => {
-      const t = await tops(page);
+      const t = await tops(page, name);
       return (
         t && [
           Math.abs(t.headTop - t.mainTop) <= 1,
           Math.abs(t.rowTop - t.headBottom) <= 1,
-          Math.abs(t.todayTop - t.rowBottom) <= 1,
+          Math.abs(t.bandTop - t.rowBottom) <= 1,
           t.scrolled > 0,
         ]
       );
@@ -305,7 +309,7 @@ test('the schedule opens at today with its heads in view, and "Lista" opens at i
     listRows.map((_, i) => `classSessions.${i}.date`),
   );
   await page.goto('/clases?vista=horario');
-  await expectOpenAtToday(page);
+  await expectOpenAt(page);
 
   await page.getByRole('radio', { name: 'Lista' }).click();
   await expect(
@@ -316,14 +320,14 @@ test('the schedule opens at today with its heads in view, and "Lista" opens at i
   ).toBeVisible();
   expect(await scrollTop(page)).toBe(0);
   await page.getByRole('radio', { name: 'Horario' }).click();
-  await expectOpenAtToday(page);
+  await expectOpenAt(page);
 
   await page.locator('main').evaluate((main) => (main.scrollTop = 0));
   await page.getByRole('link', { name: 'Alumnos', exact: true }).click();
   await expect(page).toHaveURL(/\/alumnos/);
   await page.route(/classSessions\.range/, () => {});
   await page.goBack();
-  await expectOpenAtToday(page);
+  await expectOpenAt(page);
 });
 
 test('a link that a head covers comes out from under the heads on focus', async ({
@@ -332,9 +336,9 @@ test('a link that a head covers comes out from under the heads on focus', async 
   await page.setViewportSize({ width: 1440, height: 500 });
   await showRows(page, weekRows());
   await page.goto('/clases?vista=horario');
-  await expectOpenAtToday(page);
+  await expectOpenAt(page);
   const link = bandOf(page, 'jueves').getByRole('link').first();
-  const { rowBottom } = (await tops(page))!;
+  const { rowBottom } = (await tops(page, 'jueves'))!;
   const linkTop = () => link.evaluate((el) => el.getBoundingClientRect().top);
   const by = (await linkTop()) - (rowBottom - 40);
   await page.locator('main').evaluate((main, by) => (main.scrollTop += by), by);
@@ -414,3 +418,163 @@ test('a failed load says so, and the retry keeps the focus in the schedule', asy
   await expect(bandOf(page, 'jueves').getByRole('link')).toHaveCount(3);
   await expect(schedule(page)).toBeFocused();
 });
+
+const steps = (page: Page, name = 'Semana') =>
+  page.getByRole('group', { name });
+const dayOf = (page: Page) => new URL(page.url()).searchParams.get('dia');
+
+test('/clases opens the schedule from 1024 px up and the list below', async ({
+  page,
+}) => {
+  await showRows(page, thursday());
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/clases');
+    await expect(schedule(page)).toBeVisible();
+  }
+  await page.setViewportSize({ width: 1023, height: 900 });
+  await page.goto('/clases');
+  await expect(
+    page.getByRole('region', { name: 'Lista de clases' }),
+  ).toBeVisible();
+});
+
+test('the steps move by a week by keyboard, "Hoy" and "Back" work, and the filter stays', async ({
+  page,
+}) => {
+  const [teacher] = await read(page, 'teachers.list');
+  await showRows(page, thursday());
+  await page.goto(`/clases?profesor=${teacher.id}`);
+  const group = steps(page);
+  const today = group.getByRole('button', { name: 'Hoy' });
+  await expect(group).toContainText('2 al 8 de marzo');
+  await expect(today).toHaveAttribute('aria-disabled', 'true');
+  const next = group.getByRole('button', { name: 'Semana siguiente' });
+  await next.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/dia=2099-03-09/);
+  await expect(group).toContainText('9 al 15 de marzo');
+  await expect(bandOf(page, 'lunes')).toHaveAccessibleName(/^lunes 9 de marzo/);
+  await expect(next).toBeFocused();
+  const previous = group.getByRole('button', { name: 'Semana anterior' });
+  await previous.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => dayOf(page)).toBeNull();
+  await expect(today).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/dia=2099-02-23/);
+  await expect(group).toContainText('23 de febrero al 1 de marzo');
+  await today.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => dayOf(page)).toBeNull();
+  await expect(today).toHaveAttribute('aria-disabled', 'true');
+  await expect(today).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(/dia=2099-02-23/);
+  await page.getByRole('radio', { name: 'Lista' }).click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get('dia') === '2099-02-23' &&
+      url.searchParams.get('profesor') === teacher.id &&
+      url.searchParams.get('vista') === 'lista',
+  );
+});
+
+test('the schedule opens at the chosen day, and "Hoy" goes back to today', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await showRows(page, weekRows());
+  await page.goto('/clases?dia=2099-03-03');
+  await expectOpenAt(page, 'martes');
+  await steps(page).getByRole('button', { name: 'Hoy' }).click();
+  await expectOpenAt(page, 'jueves');
+});
+
+test('the list ends at the day, "Ver todas" brings every class back and the list keeps the focus', async ({
+  page,
+}) => {
+  const day = isoDay();
+  await page.goto(`/clases?vista=lista&dia=${day}`);
+  const rows = page.locator('tbody tr');
+  const shown = () =>
+    rows.evaluateAll((trs) =>
+      trs.map((tr) =>
+        new URL(tr.querySelector('a')!.href).searchParams.get('clase'),
+      ),
+    );
+  const idsOf = async (input: object = {}, dates?: string[]) =>
+    (
+      (await read(page, 'classSessions.list', input, dates)).classSessions as {
+        id: string;
+      }[]
+    ).map((row) => row.id);
+  const until = await idsOf({ until: instant(addDays(day, 1)) }, ['until']);
+  const every = await idsOf();
+  expect(until).not.toEqual(every);
+  await expect.poll(shown).toEqual(until);
+  await page.getByRole('button', { name: 'Ver todas' }).click();
+  await expect.poll(() => dayOf(page)).toBeNull();
+  await expect.poll(shown).toEqual(every);
+  await expect(
+    page.getByRole('region', { name: 'Lista de clases' }),
+  ).toBeFocused();
+});
+
+test('the steps of the list move the last day by a week', async ({ page }) => {
+  await page.goto('/clases?vista=lista');
+  const group = steps(page, 'Fecha');
+  await expect(group).toContainText('Todas las clases');
+  await group.getByRole('button', { name: 'Una semana antes' }).click();
+  await expect(page).toHaveURL(/dia=2099-02-26/);
+  await expect(group).toContainText('Hasta el jue 26/02');
+  await group.getByRole('button', { name: 'Una semana después' }).click();
+  await expect(page).toHaveURL(/dia=2099-03-05/);
+  await group.getByRole('button', { name: 'Una semana antes' }).click();
+  await expect(page).toHaveURL(/dia=2099-02-26/);
+  const today = group.getByRole('button', { name: 'Hoy' });
+  await expect(today).not.toHaveAttribute('aria-disabled', 'true');
+  await today.click();
+  await expect(page).toHaveURL(/dia=2099-03-05/);
+  await expect(group).toContainText('Hasta el jue 05/03');
+  await expect(today).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a list with no class up to the day says so, and "Limpiar filtros" drops the day', async ({
+  page,
+}) => {
+  await page.goto('/clases?vista=lista&dia=2001-01-01');
+  await expect(
+    page.getByText('Ninguna clase coincide con los filtros.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect.poll(() => dayOf(page)).toBeNull();
+  await expect(page.locator('tbody tr').first()).toBeVisible();
+});
+
+for (const dia of ['1999-12-31', '2099-02-30', 'x'])
+  test(`a bad day, ${dia}, shows this week`, async ({ page }) => {
+    await showRows(page, thursday());
+    await page.goto(`/clases?dia=${dia}`);
+    await expect(steps(page)).toContainText('2 al 8 de marzo');
+    await expect(bandOf(page, 'jueves')).toBeVisible();
+  });
+
+for (const colorScheme of themes)
+  test(`a phone says that the list ends at a day, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.goto('/clases');
+    await expect(page.getByRole('heading', { name: 'Clases' })).toBeVisible();
+    await expect(steps(page, 'Fecha')).toHaveCount(0);
+    await page.goto('/clases?dia=2099-03-05');
+    await expect(steps(page, 'Fecha')).toContainText('Hasta el jue 05/03');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+    await page.getByRole('button', { name: 'Ver todas' }).click();
+    await expect(steps(page, 'Fecha')).toHaveCount(0);
+    await expect.poll(() => dayOf(page)).toBeNull();
+  });

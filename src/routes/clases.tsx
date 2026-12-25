@@ -16,6 +16,7 @@ import {
 } from '../components/class-filters.tsx';
 import { ClassDetail, DeleteClass } from '../components/class-detail.tsx';
 import { ClassSheet } from '../components/class-sheet.tsx';
+import { DateSteps } from '../components/date-steps.tsx';
 import {
   ClassTable,
   type ClassAction,
@@ -32,23 +33,25 @@ import {
 } from '../components/ui/segmented-control.tsx';
 import { toast } from '../components/ui/toast.tsx';
 import type { ClassFormSource } from '../components/use-class-form.ts';
-import { classesText } from '../format.ts';
+import { classesText, instant } from '../format.ts';
+import { addDays } from '../schedule.ts';
 import { errorText, queryClient, trpc } from '../trpc.ts';
 
 const side = 'px-4 lg:px-6';
 
 function Classes() {
-  const { clase, profesor, alumno, pago, vista } = Route.useSearch();
+  const { clase, profesor, alumno, pago, vista, dia } = Route.useSearch();
   const navigate = Route.useNavigate();
   const router = useRouter();
   const isWide = useIsWide();
-  const isSchedule = isWide && vista === 'horario';
+  const isSchedule = isWide && vista !== 'lista';
   const list = useInfiniteQuery(
     trpc.classSessions.list.infiniteQueryOptions(
       {
         teacherId: profesor,
         studentId: alumno,
         paid: pago && pago === 'pagada',
+        until: dia ? instant(addDays(dia, 1)) : undefined,
       },
       {
         getNextPageParam: (page) => page.nextCursor,
@@ -58,10 +61,13 @@ function Classes() {
     ),
   );
   const classes = list.data?.pages.flatMap((page) => page.classSessions);
-  const hasFilter = Boolean(profesor || alumno || pago);
+  const hasFilter = Boolean(profesor || alumno || pago || dia);
   /** A filter adds an entry, so "Back" brings the old one back. */
-  const setFilters = (change: ClassFilterValue) =>
+  const setFilters = (change: ClassFilterValue & { dia?: string }) =>
     navigate({ search: (old) => ({ ...old, ...change }), resetScroll: false });
+  /** Keeps the default scroll: the list opens at its top, and the schedule then scrolls to its band. */
+  const setDay = (day?: string) =>
+    navigate({ search: (old) => ({ ...old, dia: day }) });
   /** Both views show states of the clock, so the page renders again each minute. */
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -89,6 +95,18 @@ function Classes() {
     setTimeout(() => {
       if (document.activeElement === document.body) focusList();
     });
+  const steps = (
+    <DateSteps
+      day={dia}
+      isWeek={isSchedule}
+      onChange={(day) => void setDay(day)}
+      onAll={() => {
+        /** "Ver todas" goes away with its press, so the focus moves first. */
+        focusList();
+        void setDay(undefined);
+      }}
+    />
+  );
   const loadMore = async () => {
     const { hasNextPage } = await list.fetchNextPage();
     if (!hasNextPage) keepFocus();
@@ -146,7 +164,7 @@ function Classes() {
                   void navigate({
                     search: (old) => ({
                       ...old,
-                      vista: next === 'horario' ? 'horario' : undefined,
+                      vista: next === 'lista' ? 'lista' : undefined,
                     }),
                   })
                 }
@@ -157,12 +175,14 @@ function Classes() {
                 <SegmentedControlItem value="lista">Lista</SegmentedControlItem>
               </SegmentedControl>
             )}
+            {isWide && steps}
             <div className="contents lg:ml-auto lg:flex lg:flex-wrap lg:items-center lg:gap-4">
               <AddClass />
             </div>
           </div>
         </PageHeader>
       </div>
+      {!isWide && dia && <div className={`${side} pb-4`}>{steps}</div>}
       {!isSchedule && (
         <div className={`${side} pb-4`}>
           <ClassFilters
@@ -181,7 +201,7 @@ function Classes() {
         )}
       >
         {isSchedule ? (
-          <Schedule focusSection={focusList} />
+          <Schedule day={dia} focusSection={focusList} />
         ) : (
           <>
             <p role="status" className="sr-only">
@@ -217,6 +237,7 @@ function Classes() {
                             profesor: undefined,
                             alumno: undefined,
                             pago: undefined,
+                            dia: undefined,
                           });
                         }}
                       >
@@ -245,7 +266,6 @@ function Classes() {
                   variant="outline"
                   disabled={list.isFetching}
                   focusableWhenDisabled
-                  className="aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:bg-muted aria-disabled:text-muted-foreground"
                   onClick={() => void loadMore()}
                 >
                   {list.isFetchingNextPage ? 'Cargando…' : 'Cargar más'}
@@ -310,6 +330,8 @@ export const Route = createFileRoute('/clases')({
     alumno: z.uuid().optional().catch(undefined),
     pago: z.enum(['pagada', 'impaga']).optional().catch(undefined),
     vista: z.enum(['horario', 'lista']).optional().catch(undefined),
+    /** The years of DayField. */
+    dia: z.iso.date().regex(/^20/).optional().catch(undefined),
   }),
   component: Classes,
 });
