@@ -1,6 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
+import { Banknote } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -13,6 +15,10 @@ import { DeletePerson, PersonMenu } from './person-actions.tsx';
 import { toast } from './ui/toast.tsx';
 
 export type Teacher = inferRouterOutputs<AppRouter>['teachers']['list'][number];
+
+/** Whether the teacher is owed for a class, given or coming. */
+export const hasUnpaid = (teacher: Teacher) =>
+  teacher.givenClasses + teacher.comingClasses > 0;
 
 const teacherForm = z.object({
   lastName: z.string().trim().min(1, 'Escribí el apellido.'),
@@ -27,7 +33,7 @@ const fields = [
 /** The dialogs that the menu of a teacher can open. */
 export type TeacherDialog = 'edit' | 'delete';
 
-/** The "⋯" menu of a teacher. "Editar" and "Eliminar" open a dialog through `onOpen`. */
+/** The "⋯" menu of a teacher. "Registrar pago" opens the page of the teacher. "Editar" and "Eliminar" open a dialog through `onOpen`. */
 export function TeacherMenu({
   teacher,
   onOpen,
@@ -36,9 +42,17 @@ export function TeacherMenu({
   onOpen: (type: TeacherDialog) => void;
 }) {
   const { mutateAsync } = useMutation(trpc.teachers.active.mutationOptions());
+  const navigate = useNavigate();
   return (
     <PersonMenu
       person={teacher}
+      main={{
+        label: 'Registrar pago',
+        icon: <Banknote aria-hidden />,
+        onSelect: () =>
+          void navigate({ to: '/profesores/$id', params: { id: teacher.id } }),
+        reason: hasUnpaid(teacher) ? undefined : 'No tiene clases sin pagar.',
+      }}
       onActive={(isActive) => mutateAsync({ id: teacher.id, isActive })}
       onOpen={onOpen}
     />
