@@ -4,6 +4,7 @@ import { cn } from 'cn';
 import { Lock, Plus } from 'lucide-react';
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -49,8 +50,8 @@ const mediaQuery = (query: string) => {
   };
   return () => useSyncExternalStore(subscribe, () => media.matches);
 };
-/** True from `lg` up, where the schedule has room. */
-export const useIsWide = mediaQuery('(min-width: 64rem)');
+/** True from `lg` up, where the schedule shows the week. */
+const useIsWide = mediaQuery('(min-width: 64rem)');
 const useIsWider = mediaQuery('(min-width: 80rem)');
 
 type Axis = ReturnType<typeof axisOf>;
@@ -59,6 +60,8 @@ type Axis = ReturnType<typeof axisOf>;
 const minTextWidth = '10.75rem';
 /** The space under a class, in pixels. */
 const gap = 10;
+/** The hours between two lines, two numbers and two buttons of a phone. */
+const phoneStep = 2;
 
 /** Keeps a target clear of the sticky page head and hour row. */
 const belowHeads = 'scroll-mt-[calc(var(--head-height)+2.25rem)]';
@@ -66,11 +69,31 @@ const belowHeads = 'scroll-mt-[calc(var(--head-height)+2.25rem)]';
 /** The hour of Argentina now, as a number from 0 to 24. */
 const hourNow = () => spanOf({ date: new Date(), hours: '0' }).from;
 
-const hourLines = (axis: Axis) => ({
+const hourLines = (axis: Axis, every = 1) => ({
   backgroundImage:
     'linear-gradient(to right, var(--border) 1px, transparent 1px)',
-  backgroundSize: `${100 / (axis.to - axis.from)}% 100%`,
+  backgroundSize: `${(100 * every) / (axis.to - axis.from)}% 100%`,
 });
+
+/** The hour numbers of the head, one for each `every` hours. */
+function HourMarks({ axis, every = 1 }: { axis: Axis; every?: number }) {
+  const total = axis.to - axis.from;
+  return (
+    <div className="relative h-full">
+      {Array.from({ length: total }, (_, i) =>
+        i % every ? null : (
+          <span
+            key={i}
+            className="absolute inset-y-0 flex items-center pl-1.5"
+            style={{ left: `${(i / total) * 100}%` }}
+          >
+            {axis.from + i}
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
 
 /** The change in days and slots of each arrow key. */
 const moves: Record<string, [days: number, steps: number]> = {
@@ -154,7 +177,17 @@ function Slots({
 }
 
 /** The classes of a day. Each goes to the first height where it touches no other class, and a text that wraps moves the ones below it. */
-function Entries({ rows, axis }: { rows: ClassRow[]; axis: Axis }) {
+function Entries({
+  rows,
+  axis,
+  isPhone,
+}: {
+  rows: ClassRow[];
+  axis: Axis;
+  /** The classes of one day on a phone: each has the full width, and its text shows the hours. */
+  isPhone?: boolean;
+}) {
+  const least = isPhone ? '100cqw' : minTextWidth;
   const total = axis.to - axis.from;
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
@@ -199,23 +232,33 @@ function Entries({ rows, axis }: { rows: ClassRow[]; axis: Axis }) {
               resetScroll={false}
               className={`group pointer-events-auto block ${belowHeads}`}
               style={{
-                marginLeft: `min(${left}cqw, 100cqw - ${minTextWidth})`,
-                width: `max(${width}cqw, ${minTextWidth})`,
+                marginLeft: `min(${left}cqw, 100cqw - ${least})`,
+                width: `max(${width}cqw, ${least})`,
               }}
             >
               <ClassRule
                 date={row.date}
                 length={row.hours}
                 style={{
-                  marginLeft: `max(0px, ${left}cqw - 100cqw + ${minTextWidth})`,
+                  marginLeft: `max(0px, ${left}cqw - 100cqw + ${least})`,
                   width: `${width}cqw`,
                 }}
               />
               <span className="mr-2 block bg-(--band) py-1 pr-1 text-sm leading-[1.3] [overflow-wrap:anywhere] group-hover:bg-muted">
-                <span aria-hidden className="font-bold">
-                  {time(row.date)}
-                </span>
-                <span className="sr-only">{times(row.date, row.hours)}</span>{' '}
+                {isPhone ? (
+                  <span className="font-bold">
+                    {times(row.date, row.hours)}
+                  </span>
+                ) : (
+                  <>
+                    <span aria-hidden className="font-bold">
+                      {time(row.date)}
+                    </span>
+                    <span className="sr-only">
+                      {times(row.date, row.hours)}
+                    </span>
+                  </>
+                )}{' '}
                 <PersonName person={teacher} />
                 {row.locked && (
                   <>
@@ -239,6 +282,42 @@ function Entries({ rows, axis }: { rows: ClassRow[]; axis: Axis }) {
   );
 }
 
+/** The hours of a day with its lines, the line of now and its classes. `children` are the slots. */
+function Track({
+  date,
+  rows,
+  axis,
+  isPhone,
+  children,
+}: {
+  date: string;
+  rows: ClassRow[];
+  axis: Axis;
+  isPhone?: boolean;
+  children?: ReactNode;
+}) {
+  const now = hourNow();
+  return (
+    <div
+      className={cn('relative', isPhone ? 'py-3' : 'min-h-full pt-3 pb-9')}
+      style={hourLines(axis, isPhone ? phoneStep : 1)}
+    >
+      {date === isoDay() && now > axis.from && now < axis.to && (
+        <span
+          aria-hidden
+          data-slot="now"
+          className="absolute inset-y-0 w-0.5 bg-primary-edge"
+          style={{
+            left: `${((now - axis.from) / (axis.to - axis.from)) * 100}%`,
+          }}
+        />
+      )}
+      <Entries rows={rows} axis={axis} isPhone={isPhone} />
+      {children}
+    </div>
+  );
+}
+
 function Band({
   date,
   rows,
@@ -253,7 +332,6 @@ function Band({
   slots?: ReactNode;
 }) {
   const isToday = date === isoDay();
-  const now = hourNow();
   const hourSum = rows.reduce((sum, row) => sum + Number(row.hours), 0);
   const weekday = weekdayName(instant(date));
   const number = Number(date.slice(8));
@@ -289,20 +367,9 @@ function Band({
         )}
       </div>
       <div className="bg-(--band) pr-2 pl-2.5">
-        <div className="relative min-h-full pt-3 pb-9" style={hourLines(axis)}>
-          {isToday && now > axis.from && now < axis.to && (
-            <span
-              aria-hidden
-              data-slot="now"
-              className="absolute inset-y-0 w-0.5 bg-primary-edge"
-              style={{
-                left: `${((now - axis.from) / (axis.to - axis.from)) * 100}%`,
-              }}
-            />
-          )}
-          <Entries rows={rows} axis={axis} />
+        <Track date={date} rows={rows} axis={axis}>
           {slots}
-        </div>
+        </Track>
       </div>
     </section>
   );
@@ -398,19 +465,173 @@ export function WeekTotals({
   );
 }
 
-/** The seven days of the week, each as a band with its classes on the hours of the day. `focusSection` gets the focus back to the region when the load is tried again. */
+/** One day of the week on a phone: a strip of the seven days, the hours, the classes of the chosen day and a button for each second hour. */
+function PhoneDay({
+  day,
+  week,
+  onDay,
+  onClear,
+  onAdd,
+}: {
+  day: string;
+  week: Week;
+  onDay: (day?: string) => void;
+  onClear: () => void;
+  onAdd?: (day: string, time: string) => void;
+}) {
+  const monday = mondayOf(day);
+  /** The strip moves to a new week at once, so the rows of another week do not count. */
+  const rows = week.monday === monday ? week.rows : undefined;
+  const dayRows = rows?.filter((row) => isoDay(row.date) === day);
+  const axis = axisOf(dayRows ?? []);
+  const dayTop = useRef<HTMLDivElement>(null);
+  const label = useId();
+  return (
+    <div className="[--band:var(--background)] [--head-height:4rem]">
+      <div
+        role="group"
+        aria-label="Día"
+        className="sticky top-0 z-3 grid h-16 grid-cols-7 border-y bg-background"
+      >
+        {Array.from({ length: 7 }, (_, i) => {
+          const date = addDays(monday, i);
+          const count = rows?.filter((row) => isoDay(row.date) === date).length;
+          const isToday = date === isoDay();
+          return (
+            <button
+              /** The place and not the date, so that a new week keeps the focus. */
+              key={i}
+              type="button"
+              aria-pressed={date === day}
+              className="group relative flex flex-col items-center justify-center border-r text-[13px] leading-4 last:border-r-0 focus-visible:-outline-offset-2 aria-pressed:bg-secondary aria-pressed:text-secondary-foreground"
+              onClick={() => {
+                /** A new day starts under the heads when the page was scrolled down. */
+                dayTop.current?.scrollIntoView({ block: 'nearest' });
+                onDay(isToday ? undefined : date);
+              }}
+            >
+              <span aria-hidden className={isToday ? 'font-bold' : undefined}>
+                {isToday ? 'hoy' : weekdayName(instant(date)).slice(0, 3)}
+              </span>
+              <span aria-hidden className="text-lg leading-6 font-extrabold">
+                {Number(date.slice(8))}
+              </span>
+              <span
+                aria-hidden
+                className="text-muted-foreground group-aria-pressed:text-inherit"
+              >
+                {count === undefined ? '·' : count ? `${count} cl.` : '—'}
+              </span>
+              <span className="sr-only">
+                {dayText(date)}
+                {isToday && ', hoy'}
+                {count !== undefined && `, ${classesText(count)}`}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {rows && dayRows ? (
+        <>
+          <div
+            aria-hidden
+            className="sticky top-(--head-height) z-2 h-9 border-b-2 border-axis bg-muted px-3 text-sm font-semibold"
+          >
+            <HourMarks axis={axis} every={phoneStep} />
+          </div>
+          <div ref={dayTop} className={belowHeads} />
+          <section
+            aria-label={`${dayText(day)}, ${classesText(dayRows.length)}`}
+            className="px-3"
+          >
+            {dayRows.length > 0 ? (
+              <Track date={day} rows={dayRows} axis={axis} isPhone />
+            ) : (
+              <EmptyState
+                action={
+                  week.isFiltered && (
+                    <Button
+                      variant="outline"
+                      className={belowHeads}
+                      onClick={onClear}
+                    >
+                      Limpiar filtros
+                    </Button>
+                  )
+                }
+              >
+                {week.isFiltered
+                  ? 'Ninguna clase de este día coincide con los filtros.'
+                  : 'No hay clases este día.'}
+              </EmptyState>
+            )}
+          </section>
+          {onAdd && (
+            <div className="border-y bg-muted px-3 pt-2 pb-3">
+              <p id={label} className="mb-1.5 text-sm font-semibold">
+                Agregar clase a las
+              </p>
+              <div
+                role="group"
+                aria-labelledby={label}
+                className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1"
+              >
+                {Array.from(
+                  { length: Math.ceil((axis.to - axis.from) / phoneStep) },
+                  (_, i) => {
+                    const hour = axis.from + i * phoneStep;
+                    return (
+                      <button
+                        key={hour}
+                        type="button"
+                        className={`relative h-11 border border-input bg-background font-semibold hover:bg-accent ${belowHeads}`}
+                        onClick={() => onAdd(day, hourText(hour))}
+                      >
+                        <span aria-hidden>{hour}</span>
+                        <span className="sr-only">
+                          Agregar clase el {dayText(day)} a las {hourText(hour)}
+                        </span>
+                      </button>
+                    );
+                  },
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        !week.query.error && (
+          <Skeleton>
+            <div className="h-9 border-b-2 border-axis bg-muted" />
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="px-3 pt-4">
+                <Bone className="h-2 w-40" />
+                <Bone className="mt-2 h-4 w-32" />
+              </div>
+            ))}
+          </Skeleton>
+        )
+      )}
+    </div>
+  );
+}
+
+/** The seven days of the week, each as a band with its classes on the hours of the day, or on a phone one day with a strip of the week. `focusSection` gets the focus back to the region when the load is tried again. */
 export function Schedule({
   day,
   week,
   focusSection,
+  onDay,
   onClear,
   onAdd,
 }: {
   day?: string;
   week: Week;
   focusSection: () => void;
+  /** The day of the strip on a phone. `undefined` is today. */
+  onDay: (day?: string) => void;
   onClear: () => void;
-  /** Gives each slot a button that calls this. */
+  /** Gives each slot and each hour button of a phone a call to this. */
   onAdd?: (day: string, time: string) => void;
 }) {
   const shown = day ?? isoDay();
@@ -420,21 +641,28 @@ export function Schedule({
   const hasBands = query.data !== undefined;
   /** The slot that had the focus last. */
   const [at, setAt] = useState<{ date: string; hour: number }>();
+  const isWide = useIsWide();
   const isWider = useIsWider();
-  /** The router scrolls when the page has rendered, so this comes a frame later and wins. */
+  /** The router scrolls when the page has rendered, so this comes a frame later and wins. The page measures its head in the first frame, so the scroll waits for the second. */
   useEffect(() => {
     if (!hasBands) return;
-    const frame = requestAnimationFrame(() =>
-      target.current?.scrollIntoView({ block: 'start' }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [hasBands, monday, day]);
+    let second = 0;
+    const first = requestAnimationFrame(() => {
+      second = requestAnimationFrame(() =>
+        target.current?.scrollIntoView({ block: 'start' }),
+      );
+    });
+    return () => {
+      cancelAnimationFrame(first);
+      cancelAnimationFrame(second);
+    };
+  }, [hasBands, monday, day, isWide]);
   /** A week that turns empty can be scrolled under the sticky head. */
   useEffect(() => {
     if (isEmpty) target.current?.scrollIntoView({ block: 'nearest' });
   }, [isEmpty, week.isFiltered]);
   const error = query.error && (
-    <div className="px-6">
+    <div className="px-4 lg:px-6">
       <ErrorState
         isRetrying={query.isFetching}
         onRetry={() => {
@@ -446,6 +674,19 @@ export function Schedule({
       </ErrorState>
     </div>
   );
+  if (!isWide)
+    return (
+      <>
+        {error}
+        <PhoneDay
+          day={shown}
+          week={week}
+          onDay={onDay}
+          onClear={onClear}
+          onAdd={onAdd}
+        />
+      </>
+    );
   if (!rows)
     return (
       <>
@@ -497,17 +738,7 @@ export function Schedule({
       >
         <span className="border-r-2 border-axis pl-6 leading-9">Día</span>
         <div className="pr-2 pl-2.5">
-          <div className="relative h-full">
-            {Array.from({ length: total }, (_, i) => (
-              <span
-                key={i}
-                className="absolute inset-y-0 flex items-center pl-1.5"
-                style={{ left: `${(i / total) * 100}%` }}
-              >
-                {axis.from + i}
-              </span>
-            ))}
-          </div>
+          <HourMarks axis={axis} />
         </div>
       </div>
       {Array.from({ length: 7 }, (_, i) => {

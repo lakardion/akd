@@ -1,8 +1,10 @@
 import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { createFileRoute, useRouter } from '@tanstack/react-router';
 import { cn } from 'cn';
+import { SlidersHorizontal } from 'lucide-react';
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useReducer,
   useRef,
@@ -24,12 +26,7 @@ import {
 } from '../components/class-list.tsx';
 import { PageHeader } from '../components/page-header.tsx';
 import { ListSkeleton } from '../components/person-list.tsx';
-import {
-  Schedule,
-  WeekTotals,
-  useIsWide,
-  useWeek,
-} from '../components/schedule.tsx';
+import { Schedule, WeekTotals, useWeek } from '../components/schedule.tsx';
 import { EmptyState, ErrorState, ErrorText } from '../components/states.tsx';
 import { Button } from '../components/ui/button.tsx';
 import {
@@ -48,14 +45,17 @@ function Classes() {
   const { clase, profesor, alumno, pago, vista, dia } = Route.useSearch();
   const navigate = Route.useNavigate();
   const router = useRouter();
-  const isWide = useIsWide();
-  const isSchedule = isWide && vista !== 'lista';
+  const isSchedule = vista !== 'lista';
   const filters = {
     teacherId: profesor,
     studentId: alumno,
     paid: pago && pago === 'pagada',
   };
-  const isFiltered = Boolean(profesor || alumno || pago);
+  const filterCount = [profesor, alumno, pago].filter(Boolean).length;
+  const isFiltered = filterCount > 0;
+  /** A phone hides the filters until their button is pressed. */
+  const [areFiltersOpen, setAreFiltersOpen] = useState(false);
+  const filtersId = useId();
   const week = useWeek({ day: dia, isOn: isSchedule, isFiltered, ...filters });
   const list = useInfiniteQuery(
     trpc.classSessions.list.infiniteQueryOptions(
@@ -114,18 +114,6 @@ function Classes() {
       ...(!isSchedule && { dia: undefined }),
     });
   };
-  const steps = (
-    <DateSteps
-      day={dia}
-      isWeek={isSchedule}
-      onChange={(day) => void setDay(day)}
-      onAll={() => {
-        /** "Ver todas" goes away with its press, so the focus moves first. */
-        focusList();
-        void setDay(undefined);
-      }}
-    />
-  );
   const loadMore = async () => {
     const { hasNextPage } = await list.fetchNextPage();
     if (!hasNextPage) keepFocus();
@@ -168,15 +156,16 @@ function Classes() {
         className={cn(
           side,
           'py-4',
-          isSchedule && 'sticky top-0 z-3 bg-background',
+          isSchedule && 'lg:sticky lg:top-0 lg:z-3 lg:bg-background',
         )}
       >
         <PageHeader title="Clases">
           {/** One box in both views, so that the switch keeps the focus. */}
           <div className="contents lg:flex lg:grow lg:flex-wrap lg:items-center lg:gap-x-4 lg:gap-y-3">
-            {isWide && (
+            <div className="flex w-full flex-wrap gap-2 max-lg:order-1 lg:contents">
               <SegmentedControl
                 aria-label="Vista"
+                className="max-lg:grow"
                 value={isSchedule ? 'horario' : 'lista'}
                 onValueChange={(next) =>
                   next &&
@@ -193,15 +182,42 @@ function Classes() {
                 </SegmentedControlItem>
                 <SegmentedControlItem value="lista">Lista</SegmentedControlItem>
               </SegmentedControl>
-            )}
-            {isWide && steps}
+              <Button
+                variant="outline"
+                className="min-w-11 px-3 lg:hidden"
+                aria-label={
+                  filterCount ? `Filtros, ${filterCount} en uso` : 'Filtros'
+                }
+                aria-expanded={areFiltersOpen}
+                aria-controls={filtersId}
+                onClick={() => setAreFiltersOpen(!areFiltersOpen)}
+              >
+                <SlidersHorizontal aria-hidden />
+                {filterCount > 0 && filterCount}
+              </Button>
+              <DateSteps
+                day={dia}
+                isWeek={isSchedule}
+                onChange={(day) => void setDay(day)}
+                onAll={() => {
+                  /** "Ver todas" goes away with its press, so the focus moves first. */
+                  focusList();
+                  void setDay(undefined);
+                }}
+              />
+            </div>
             <div className="contents lg:ml-auto lg:flex lg:flex-wrap lg:items-center lg:gap-4">
               <AddClass />
             </div>
           </div>
         </PageHeader>
-        <div className="mt-4 flex flex-col gap-4">
-          {!isWide && dia && steps}
+        <div
+          id={filtersId}
+          className={cn(
+            'mt-4 flex flex-col gap-4',
+            !areFiltersOpen && 'max-lg:hidden',
+          )}
+        >
           <div className="flex flex-col gap-x-6 gap-y-3 xl:flex-row xl:items-end xl:justify-between">
             <div className="min-w-0 grow xl:basis-md">
               <ClassFilters
@@ -209,7 +225,11 @@ function Classes() {
                 onChange={(change) => void setFilters(change)}
               />
             </div>
-            {isSchedule && <WeekTotals week={week} studentId={alumno} />}
+            {isSchedule && (
+              <div className="max-lg:hidden">
+                <WeekTotals week={week} studentId={alumno} />
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -236,6 +256,8 @@ function Classes() {
             day={dia}
             week={week}
             focusSection={focusList}
+            /** Keeps the scroll, so that the strip of a phone stays under the finger. */
+            onDay={(day) => void setFilters({ dia: day })}
             onClear={clearFilters}
             onAdd={
               isAddBlocked
