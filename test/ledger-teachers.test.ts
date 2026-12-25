@@ -156,10 +156,10 @@ test('12a: a payment locks the chosen classes and nothing else', async () => {
   ]);
   for (const classId of [a, b])
     assert.equal(
-      (await api.classSessions.single({ id: classId })).locked,
+      (await api.classSessions.detail({ id: classId })).locked,
       true,
     );
-  assert.equal((await api.classSessions.single({ id: c })).locked, false);
+  assert.equal((await api.classSessions.detail({ id: c })).locked, false);
   assert.deepEqual(await unpaid(), [[c, '500.00']]);
 });
 
@@ -212,7 +212,7 @@ test('13a: a class paid to the teacher cannot change', async () => {
   const { api, facts, addRate, teach, studentsOf, payTeacher } = await base();
   const id = await teach('2', 4);
   await payTeacher([id]);
-  const before = await api.classSessions.single({ id });
+  const before = await api.classSessions.detail({ id });
   const other = await base();
   const saved = { ...facts, id, hours: '2', students: studentsOf(4) };
   const locked = /pagada al profesor/;
@@ -228,7 +228,7 @@ test('13a: a class paid to the teacher cannot change', async () => {
     await assert.rejects(api.classSessions.preview(input), locked);
   }
   await assert.rejects(api.classSessions.delete({ id }), locked);
-  assert.deepEqual(await api.classSessions.single({ id }), before);
+  assert.deepEqual(await api.classSessions.detail({ id }), before);
 });
 
 test('13b: an undo frees the class for changes', async () => {
@@ -262,8 +262,8 @@ test('an undo frees only its own classes', async () => {
   const first = await payTeacher([a]);
   await payTeacher([b]);
   await api.teacherPayments.undo(first);
-  assert.equal((await api.classSessions.single({ id: a })).locked, false);
-  assert.equal((await api.classSessions.single({ id: b })).locked, true);
+  assert.equal((await api.classSessions.detail({ id: a })).locked, false);
+  assert.equal((await api.classSessions.detail({ id: b })).locked, true);
 });
 
 test('an undo of a missing or an undone payment is refused', async () => {

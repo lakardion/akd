@@ -232,10 +232,10 @@ test('an edit saves another date, teacher and active rate', async () => {
     teacherRateId,
     students: only,
   });
-  const single = await api.classSessions.single({ id });
-  assert.equal(single.teacherRate, '700.00');
-  assert.equal(single.teacherId, teacherId);
-  assert.deepEqual(single.date, date);
+  const saved = await api.classSessions.detail({ id });
+  assert.equal(saved.teacherRate, '700.00');
+  assert.equal(saved.teacherId, teacherId);
+  assert.deepEqual(saved.date, date);
 });
 
 test('uppercase ids are the same ids', async () => {
@@ -249,7 +249,7 @@ test('uppercase ids are the same ids', async () => {
     students: [{ studentId: ana.toUpperCase() }],
   });
   assert.deepEqual(await account(ana), [0, 2, 2000]);
-  const { students } = await api.classSessions.single({ id });
+  const { students } = await api.classSessions.detail({ id });
   assert.deepEqual(
     students.map((s) => s.id),
     [ana],

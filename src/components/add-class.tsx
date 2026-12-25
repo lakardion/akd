@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 import { trpc } from '../trpc.ts';
-import { ClassForm, type Person } from './class-form.tsx';
+import { ClassForm } from './class-form.tsx';
 import { Modal } from './modal.tsx';
+import type { Person } from './person-picker.tsx';
 import { Button } from './ui/button.tsx';
 
 /** Tells what is missing to add a class, with a link to the page of each. */
@@ -64,7 +65,10 @@ export function AddClass({
       )}
       {isOpen && (
         <Modal title="Agregar clase" onClose={close}>
-          <ClassForm student={student} teacher={teacher} onClose={close} />
+          <ClassForm
+            source={{ type: 'new', student, teacher }}
+            onClose={close}
+          />
         </Modal>
       )}
     </>
