@@ -107,11 +107,11 @@ async function makeClass(
   return { date, description, teacherRateId };
 }
 
-/** Opens the detail from the row. The list shows the zone of the browser, so the row is found by the teacher. */
+/** Opens the detail from the row. */
 const openDetail = async (page: Page, teacher: Person) => {
   await page.goto('/clases');
   await page
-    .getByRole('listitem')
+    .getByRole('row')
     .filter({ hasText: fullName(teacher) })
     .getByRole('link')
     .click();
