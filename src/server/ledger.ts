@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import type { Kysely, Transaction } from 'kysely';
 import { z } from 'zod';
 import { hours, rate } from '../amounts.ts';
+import { fullName } from '../format.ts';
 import type { Database } from './db/schema.ts';
 
 const paymentMethod = z.enum(['CASH', 'TRANSFER']);
@@ -413,7 +414,7 @@ export async function saveClassSession(db: Db, input: ClassSessionInput) {
     const { id, withoutRate } = await writeClassSession(trx, input);
     if (withoutRate.length)
       throw refuse(
-        `Falta el precio de la deuda de: ${withoutRate.map((s) => `${s.name} ${s.lastName}`).join(', ')}.`,
+        `Falta el precio de la deuda de: ${withoutRate.map(fullName).join(', ')}.`,
       );
     return { id };
   });

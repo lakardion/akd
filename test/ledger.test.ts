@@ -194,7 +194,7 @@ test('5c: a debt with no rate is refused, and nothing is written', async () => {
     students: [{ studentId: juan, rate: '1000' }, { studentId: ana }],
   };
   await assert.rejects(api.classSessions.create(input), {
-    message: 'Falta el precio de la deuda de: Ana Lopez.',
+    message: 'Falta el precio de la deuda de: Lopez Ana.',
   });
   assert.deepEqual(
     [await count('class_session'), await count('student_debt')],

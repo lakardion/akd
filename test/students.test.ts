@@ -140,15 +140,26 @@ test('search ignores case, looks in both names and escapes the pattern', async (
   await addStudent(undefined, 'Juan');
   await addStudent(undefined, '100%', 'Paz');
   await addStudent(undefined, 'a_b', 'Paz');
+  await addStudent(undefined, 'Sol', 'Ruiz%');
   const find = async (query: string) =>
     (await api.students.allSearch({ query })).students.map((s) => s.name);
   assert.deepEqual(await find('juan'), ['Juan']);
   assert.deepEqual(await find('LOPEZ'), ['Juan']);
   for (const fullName of ['juan lopez', 'Lopez Juan', 'Lopez Jua'])
     assert.deepEqual(await find(fullName), ['Juan']);
-  assert.deepEqual(await find('%'), ['100%']);
+  assert.deepEqual(await find('%'), ['100%', 'Sol']);
   assert.deepEqual(await find('_'), ['a_b']);
   assert.deepEqual(await find('\\'), []);
+});
+
+test('search ignores accents and the order of the words', async () => {
+  await reset();
+  await addStudent(undefined, 'Abril', 'Acuña');
+  const find = async (query: string) =>
+    (await api.students.allSearch({ query })).students.map((s) => s.name);
+  for (const query of ['acuna', 'abril acuna', 'Acuña Abril', 'ACUÑA'])
+    assert.deepEqual(await find(query), ['Abril'], query);
+  assert.deepEqual(await find('abril paz'), []);
 });
 
 test('allSearch pages the students by last name', async () => {
