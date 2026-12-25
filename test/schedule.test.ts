@@ -95,3 +95,48 @@ test('weekText gives the days of a week, with the months and the year', () => {
     `31 de diciembre${year(2029)} al 6 de enero${year(2030)}`,
   );
 });
+
+test('weekTotals counts the debt of the students that owe hours', () => {
+  const student = (id: string, debtHours: string, debtAmount: string) => ({
+    id,
+    debtHours,
+    debtAmount,
+  });
+  const rows = [
+    {
+      hours: '1.50',
+      students: [
+        student('A', '2.00', '475000.00'),
+        student('B', '0.00', '0.00'),
+      ],
+    },
+    {
+      hours: '2.00',
+      students: [student('C', '0.01', '0.00'), student('A', '1.00', '1000.50')],
+    },
+  ];
+  assert.deepEqual(schedule.weekTotals(rows), {
+    classes: 2,
+    hours: 3.5,
+    debt: 476000.5,
+    hasDebt: true,
+  });
+  assert.deepEqual(schedule.weekTotals(rows, 'C'), {
+    classes: 2,
+    hours: 3.5,
+    debt: 0,
+    hasDebt: true,
+  });
+  assert.deepEqual(schedule.weekTotals(rows, 'B'), {
+    classes: 2,
+    hours: 3.5,
+    debt: 0,
+    hasDebt: false,
+  });
+  assert.deepEqual(schedule.weekTotals([]), {
+    classes: 0,
+    hours: 0,
+    debt: 0,
+    hasDebt: false,
+  });
+});

@@ -51,3 +51,24 @@ export const weekText = (monday: string) => {
   const first = Number(monday.slice(8));
   return `${from === to ? first : `${first} de ${from}`} al ${Number(sunday.slice(8))} de ${to}`;
 };
+
+/** The classes, hours and debt of a week. With a student it counts only the debt of that student, because a class keeps all its students. */
+export const weekTotals = (
+  rows: {
+    hours: string;
+    students: { id: string; debtHours: string; debtAmount: string }[];
+  }[],
+  studentId?: string,
+) => {
+  const owed = rows
+    .flatMap((row) => row.students)
+    .filter(
+      (s) => Number(s.debtHours) > 0 && (!studentId || s.id === studentId),
+    );
+  return {
+    classes: rows.length,
+    hours: rows.reduce((sum, row) => sum + Number(row.hours), 0),
+    debt: owed.reduce((sum, s) => sum + Number(s.debtAmount), 0),
+    hasDebt: owed.length > 0,
+  };
+};

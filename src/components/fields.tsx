@@ -81,8 +81,8 @@ export const ListField = ({
 );
 
 /** A year outside these is a typing error, such as 24/12/202. */
-const firstDay = '2000-01-01';
-const lastDay = '2099-12-31';
+export const firstDay = '2000-01-01';
+export const lastDay = '2099-12-31';
 
 /**
  * A day as `yyyy-MM-dd`, typed or picked. An empty text is no day. The parent

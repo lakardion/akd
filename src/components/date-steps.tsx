@@ -1,9 +1,20 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import { day as dayText, instant, isoDay } from '../format.ts';
 import { addDays, mondayOf, weekText } from '../schedule.ts';
+import { firstDay, lastDay } from './fields.tsx';
 import { Button } from './ui/button.tsx';
+import {
+  DatePicker,
+  DatePickerContent,
+  DatePickerTrigger,
+} from './ui/date-picker.tsx';
 
-/** Moves the chosen day by a week. The schedule shows the week of `day`, or this week with none. The list ends at `day`, or has every class with none. */
+/** Moves the chosen day by a week, or jumps to a date from the calendar. The schedule shows the week of `day`, or this week with none. The list ends at `day`, or has every class with none. */
 export function DateSteps({
   day,
   isWeek,
@@ -23,6 +34,11 @@ export function DateSteps({
     const monday = mondayOf(next);
     onChange(monday === mondayOf(today) ? undefined : monday);
   };
+  const text = isWeek
+    ? weekText(mondayOf(shown))
+    : day
+      ? `Hasta el ${dayText(instant(day))}`
+      : 'Todas las clases';
   return (
     <div
       role="group"
@@ -37,16 +53,30 @@ export function DateSteps({
       >
         <ChevronLeft aria-hidden />
       </Button>
-      <span
-        aria-live="polite"
-        className="px-1 text-center font-bold max-lg:grow lg:min-w-64"
-      >
-        {isWeek
-          ? weekText(mondayOf(shown))
-          : day
-            ? `Hasta el ${dayText(instant(day))}`
-            : 'Todas las clases'}
+      <span aria-live="polite" className="sr-only">
+        {text}
       </span>
+      <DatePicker
+        locale="es"
+        min={firstDay}
+        max={lastDay}
+        value={isWeek ? shown : (day ?? null)}
+        onValueChange={(next) =>
+          typeof next === 'string' &&
+          onChange(isWeek && next === today ? undefined : next)
+        }
+      >
+        <DatePickerTrigger
+          aria-label={`${text}. Ir a una fecha`}
+          render={<Button variant="ghost" />}
+          className="min-w-0 shrink gap-1.5 px-2 font-bold max-lg:h-auto max-lg:min-h-11 max-lg:grow max-lg:basis-32 max-lg:whitespace-normal lg:min-w-72"
+        >
+          <CalendarDays aria-hidden className="max-lg:hidden" />
+          {text}
+          <ChevronDown aria-hidden />
+        </DatePickerTrigger>
+        <DatePickerContent aria-label="Ir a una fecha" />
+      </DatePicker>
       <Button
         variant="outline"
         size="icon"
