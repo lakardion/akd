@@ -21,10 +21,14 @@ export const rate = aboveZero(10);
 export const price = decimal(10);
 
 /** What a person types: a phone keyboard in Spanish can have only a comma. */
-export const typed = (amount: z.ZodString) =>
+export const typed = (amount: z.ZodString, missing = 'Requerido') =>
   z
     .string()
     .trim()
-    .min(1, 'Requerido')
+    .min(1, missing)
     .transform((text) => text.replace(',', '.'))
     .pipe(amount);
+
+/** The text that a person would type for a stored amount. */
+export const asTyped = (amount: string) =>
+  String(Number(amount)).replace('.', ',');

@@ -9,7 +9,7 @@ import type { inferRouterOutputs } from '@trpc/server';
 import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
-import { hours, rate, typed } from '../amounts.ts';
+import { asTyped, hours, rate, typed } from '../amounts.ts';
 import { instant, isoDay, time } from '../format.ts';
 import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
@@ -25,7 +25,7 @@ export type ClassFormSource =
 /** The offset of Argentina is fixed, so a week is always this long. */
 const WEEK = 7 * 86_400_000;
 
-const required = z.string().min(1, 'Requerido');
+const required = (text: string) => z.string().min(1, text);
 const person = z.object({
   id: z.string(),
   name: z.string(),
@@ -35,14 +35,14 @@ const person = z.object({
 /** Gives the facts of the class as the API takes them. */
 export const classFacts = z
   .object({
-    day: required,
-    time: required,
+    day: required('Elegí una fecha.'),
+    time: required('Escribí la hora.'),
     teacher: person
       .nullable()
       .transform((teacher) => teacher?.id ?? '')
-      .pipe(required),
-    teacherRateId: required,
-    hours: typed(hours),
+      .pipe(required('Elegí un profesor.')),
+    teacherRateId: required('Elegí un precio.'),
+    hours: typed(hours, 'Escribí la duración.'),
     students: z.array(person),
   })
   .transform(({ day, time, teacher, students, ...rest }) => ({
@@ -77,7 +77,7 @@ export function startValues(
       lastName: from.teacherLastName,
     },
     teacherRateId: from.teacherRateId,
-    hours: from.hours,
+    hours: asTyped(from.hours),
     students: from.students,
   };
 }
@@ -98,10 +98,15 @@ export function useClassForm(source: ClassFormSource, onSaved: () => void) {
   });
   /** The debt rates by student id. A rate stays here when its field goes away. */
   const [rates, setRates] = useState<Record<string, string>>({});
-  const [rateErrors, setRateErrors] = useState<Record<string, string>>({});
 
   const values = useWatch({ control: form.control });
-  const facts = classFacts.safeParse(values).data;
+  /** The debts do not depend on the day or the start time, so a typed day asks nothing. */
+  const facts = classFacts.safeParse({
+    ...values,
+    day: isoDay(),
+    time: '00:00',
+  }).data;
+  const isSent = form.formState.submitCount > 0;
   /**
    * The last answer stays while a new one loads. During the save it is off, or
    * the refresh after the save would show the debts of a second class. A
@@ -149,34 +154,31 @@ export function useClassForm(source: ClassFormSource, onSaved: () => void) {
   const chosen = new Set(values.students?.map((student) => student.id));
   const debtors = (preview.data ?? [])
     .filter((d) => chosen.has(d.studentId))
-    .map((d) => ({
-      ...d,
-      rate: rates[d.studentId] ?? '',
-      error: rateErrors[d.studentId],
-      setRate: (text: string) => {
-        setRates((all) => ({ ...all, [d.studentId]: text }));
-        setRateErrors((all) => ({ ...all, [d.studentId]: '' }));
-      },
-    }));
+    .map((d) => {
+      const text = rates[d.studentId] ?? '';
+      const result = typed(rate, 'Escribí el precio por hora.').safeParse(text);
+      return {
+        ...d,
+        rate: text,
+        typedRate: result.data,
+        error: isSent ? result.error?.issues[0]?.message : undefined,
+        setRate: (next: string) =>
+          setRates((all) => ({ ...all, [d.studentId]: next })),
+      };
+    });
 
   const save = form.handleSubmit((input) => {
-    const errors: Record<string, string> = {};
-    const typedRates: Record<string, string> = {};
-    for (const { studentId, rate: typedText } of debtors) {
-      const text = typedText.trim();
-      /** The server refuses a missing rate, with the names. */
-      if (!text) continue;
-      const result = typed(rate).safeParse(text);
-      if (result.success) typedRates[studentId] = result.data;
-      else errors[studentId] = result.error.issues[0]!.message;
-    }
-    setRateErrors(errors);
-    if (Object.keys(errors).length) return;
+    /**
+     * During a check the debts can be old. The server refuses a missing rate
+     * with the names.
+     */
+    if (!preview.isFetching && debtors.some((d) => d.typedRate === undefined))
+      return;
     const session = {
       ...input,
       students: input.students.map(({ studentId }) => ({
         studentId,
-        rate: typedRates[studentId],
+        rate: debtors.find((d) => d.studentId === studentId)?.typedRate,
       })),
     };
     if (saved)
