@@ -132,3 +132,18 @@ inZones('classState rounds the end of a class to the minute', () => {
   );
   assert.equal(format.classState(new Date('2026-12-24T10:59:00Z'), 1), 'Dada');
 });
+
+/** In Argentina it is still the 23rd, 23:30. In Tokyo it is already the 24th. */
+inZones(
+  'nearDay names yesterday, today and tomorrow in Argentine time',
+  () => {
+    const at = (iso: string) => format.nearDay(new Date(iso));
+    assert.equal(at('2026-12-23T03:00:00Z'), 'Hoy');
+    assert.equal(at('2026-12-24T02:59:59Z'), 'Hoy');
+    assert.equal(at('2026-12-22T12:00:00Z'), 'Ayer');
+    assert.equal(at('2026-12-24T12:00:00Z'), 'Mañana');
+    assert.equal(at('2026-12-21T12:00:00Z'), undefined);
+    assert.equal(at('2026-12-25T12:00:00Z'), undefined);
+  },
+  '2026-12-24T02:30:00Z',
+);

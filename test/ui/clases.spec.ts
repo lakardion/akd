@@ -4,6 +4,7 @@ import {
   fullName,
   hours,
   instant,
+  isoDay,
   money,
   times,
 } from '../../src/format.ts';
@@ -20,6 +21,10 @@ test.use({ timezoneId: 'Asia/Tokyo' });
 failOnPageFailures();
 
 const rows = (page: Page) => page.locator('tbody tr');
+const listOf = (page: Page) =>
+  page.getByRole('region', { name: 'Lista de clases' });
+const listCall = /classSessions\.list/;
+const failedText = 'Algo salió mal. Probá de nuevo.';
 
 type Student = { debtHours: string; debtAmount: string };
 
@@ -247,4 +252,172 @@ for (const colorScheme of themes)
         expect(markRight).toBeLessThanOrEqual(cellRight);
       }
     }
+  });
+
+const nearRows = () => [
+  makeRow(instant(isoDay(), '10:00'), '1.00', [noDebt]),
+  makeRow(instant(isoDay(), '09:00'), '1.00', [noDebt]),
+  makeRow(instant('2020-05-03', '10:00'), '1.00', [noDebt]),
+];
+
+const showNearRows = async (page: Page) => {
+  const data = nearRows();
+  await answer(
+    page,
+    'classSessions.list',
+    { classSessions: data, nextCursor: null },
+    data.map((_, i) => `classSessions.${i}.date`),
+  );
+  await page.goto('/clases');
+  await expect(rows(page)).toHaveCount(3);
+};
+
+test('a day close to today says so under the day, once', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await showNearRows(page);
+  const dayCell = (i: number) => rows(page).nth(i).getByRole('cell').first();
+  await expect(dayCell(0)).toHaveText(/Hoy$/);
+  await expect(dayCell(1)).not.toContainText('Hoy');
+  await expect(dayCell(2)).not.toContainText('Hoy');
+});
+
+for (const colorScheme of themes)
+  test(`a near day passes axe and fits 1440 and 320 px, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await showNearRows(page);
+      await expectAccessible(page);
+      await expectNoSidewaysScroll(page);
+    }
+  });
+
+test('the last page ends the list and keeps the focus in it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const paths = (n: number) =>
+    Array.from({ length: n }, (_, i) => `classSessions.${i}.date`);
+  await answer(
+    page,
+    'classSessions.list',
+    { classSessions: fourRows, nextCursor: 2 },
+    paths(4),
+  );
+  await page.goto('/clases');
+  await expect(rows(page)).toHaveCount(4);
+  const last = makeRow(instant('2019-01-02', '10:00'), '1.00', [noDebt]);
+  await answer(
+    page,
+    'classSessions.list',
+    { classSessions: [last], nextCursor: null },
+    paths(1),
+  );
+  const more = listOf(page).getByRole('button', { name: 'Cargar más' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(rows(page)).toHaveCount(5);
+  await expect(listOf(page).getByText('No hay más clases.')).toBeVisible();
+  await expect(more).toHaveCount(0);
+  await expect(listOf(page)).toBeFocused();
+  await expect(listOf(page).getByRole('status')).toHaveText(
+    '5 clases en la lista',
+  );
+});
+
+test('the focus stays where the user put it when the list ends', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await answer(
+    page,
+    'classSessions.list',
+    { classSessions: [fourRows[0]!], nextCursor: 2 },
+    ['classSessions.0.date'],
+  );
+  await page.goto('/clases');
+  await expect(rows(page)).toHaveCount(1);
+  await answer(
+    page,
+    'classSessions.list',
+    { classSessions: [fourRows[3]!], nextCursor: null },
+    ['classSessions.0.date'],
+  );
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(listCall, async (route) => {
+    if (route.request().url().includes('cursor')) await held;
+    await route.fallback();
+  });
+  await listOf(page).getByRole('button', { name: 'Cargar más' }).focus();
+  await page.keyboard.press('Enter');
+  const link = rows(page).first().getByRole('link');
+  await link.focus();
+  release();
+  await expect(listOf(page).getByText('No hay más clases.')).toBeVisible();
+  /** The page moves the focus in a timer, so let it run first. */
+  await page.waitForTimeout(100);
+  await expect(link).toBeFocused();
+});
+
+test('a failed load can be tried again, and a failed refresh keeps the rows', async ({
+  page,
+}) => {
+  const region = listOf(page);
+  let isDown = true;
+  await page.route(listCall, (route) =>
+    isDown ? route.abort() : route.continue(),
+  );
+  await page.goto('/clases');
+  await expect(region.getByRole('alert')).toHaveText(failedText);
+  isDown = false;
+  await region.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(rows(page).first()).toBeVisible();
+  await expect(region.getByRole('alert')).toHaveCount(0);
+  await expect(region).toBeFocused();
+
+  const count = await rows(page).count();
+  isDown = true;
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('visibilitychange')),
+  );
+  await expect(region.getByRole('alert')).toHaveText(failedText);
+  await expect(
+    region.getByRole('button', { name: 'Reintentar' }),
+  ).toBeVisible();
+  await expect(rows(page)).toHaveCount(count);
+});
+
+for (const colorScheme of themes)
+  test(`a failed later page shows next to "Cargar más" and can be tried again, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 900 });
+    const region = listOf(page);
+    await page.goto('/clases');
+    await expect(rows(page)).toHaveCount(15);
+    const more = region.getByRole('button', { name: 'Cargar más' });
+    let isDown = true;
+    await page.route(listCall, (route) =>
+      isDown && route.request().url().includes('cursor')
+        ? route.abort()
+        : route.continue(),
+    );
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(region.getByRole('alert')).toHaveText(failedText);
+    await expect(
+      region.getByRole('button', { name: 'Reintentar' }),
+    ).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(15);
+    await expect(more).toBeFocused();
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+    isDown = false;
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(30);
+    await expect(region.getByRole('alert')).toHaveCount(0);
   });

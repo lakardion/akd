@@ -4,7 +4,14 @@ import { cn } from 'cn';
 import { Lock } from 'lucide-react';
 import { Fragment } from 'react';
 import type { AppRouter } from '../server/router/index.ts';
-import { classState, fullName, hoursText, isoDay, times } from '../format.ts';
+import {
+  classState,
+  fullName,
+  hoursText,
+  isoDay,
+  nearDay,
+  times,
+} from '../format.ts';
 import { DateText, DebtMark, Hours, Money, PersonName } from './values.tsx';
 
 export type ClassRow =
@@ -95,6 +102,7 @@ export function ClassTable({ rows }: { rows: ClassRow[] }) {
         {rows.map((row, i) => {
           const isDayStart =
             i === 0 || isoDay(rows[i - 1]!.date) !== isoDay(row.date);
+          const near = isDayStart && nearDay(row.date);
           const owes = row.students.some((s) => Number(s.debtHours) > 0);
           const debt = row.students.reduce(
             (sum, s) => sum + Number(s.debtAmount),
@@ -127,6 +135,14 @@ export function ClassTable({ rows }: { rows: ClassRow[] }) {
                 <span className={isDayStart ? undefined : 'sr-only'}>
                   <DateText date={row.date} />
                 </span>
+                {near && (
+                  <>
+                    {' '}
+                    <span className="text-sm font-normal text-muted-foreground xl:block">
+                      {near}
+                    </span>
+                  </>
+                )}
               </td>
               <th
                 role="rowheader"
