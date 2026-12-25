@@ -1,18 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowDown, ArrowLeft } from 'lucide-react';
-import { useId, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { fullName, times } from '../format.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { PageHeader } from './page-header.tsx';
 import { Bone, ErrorState, Skeleton } from './states.tsx';
-import { DateText } from './values.tsx';
+import { DateText, PersonName } from './values.tsx';
 
 /** Moves the focus to the history, so a retry that removes its button does not lose it. */
 export const focusHistory = () =>
   document.getElementById('historial')?.focus({ preventScroll: true });
 
-/** The page of one person: the pane with the facts and the actions, and the history beside it, or below it on a phone. `--actions-height` is the height of the sticky actions, so a focused control scrolls clear of them. A `data-reason` text in the actions makes the bar higher and takes a line of its own. */
+/** The page of one person: the pane with the facts and the actions, and the history beside it, or below it on a phone. `--actions-height` is the height of the sticky actions, so a focused control scrolls clear of them. A `data-reason` text in the actions makes the bar higher and takes a line of its own, below the buttons. There can be two. */
 export function PersonPage({
   to,
   title,
@@ -35,7 +35,7 @@ export function PersonPage({
   history?: ReactNode;
 }) {
   return (
-    <div className="w-full grow [--actions-height:4.5rem] has-data-reason:[--actions-height:9rem] lg:grid lg:grid-cols-[minmax(19rem,32%)_minmax(0,1fr)]">
+    <div className="w-full grow [--actions-height:4.5rem] has-data-reason:[--actions-height:10rem] lg:grid lg:grid-cols-[minmax(19rem,32%)_minmax(0,1fr)]">
       <div
         data-slot="person-pane"
         className="contents lg:block lg:border-r lg:bg-accent"
@@ -66,7 +66,7 @@ export function PersonPage({
             </div>
           )}
           {actions && (
-            <div className="sticky top-0 z-2 flex flex-wrap gap-2 border-t bg-accent px-4 py-3 lg:static lg:px-6 [&>[data-reason]]:basis-full [&>button]:grow [&>button]:px-2">
+            <div className="sticky top-0 z-2 flex flex-wrap gap-2 border-t bg-accent px-4 py-3 lg:static lg:px-6 [&>[data-reason]]:order-last [&>[data-reason]]:basis-full [&>button]:grow [&>button]:px-2">
               {actions}
             </div>
           )}
@@ -92,11 +92,15 @@ export function PersonPage({
   );
 }
 
-/** The next classes of a student, with a link on a phone down to the history. */
-export function NextClasses({ studentId }: { studentId: string }) {
+/** The next classes of a student or a teacher, with a link on a phone down to the history. */
+export function NextClasses({
+  person,
+}: {
+  person: { studentId: string } | { teacherId: string };
+}) {
   const headingId = useId();
   const { data, error, isFetching, isPending, refetch } = useQuery(
-    trpc.classSessions.next.queryOptions({ studentId }),
+    trpc.classSessions.next.queryOptions(person),
   );
   return (
     <section
@@ -148,10 +152,23 @@ export function NextClasses({ studentId }: { studentId: string }) {
               </span>
             </p>
             <p className="wrap-anywhere">
-              {fullName({
-                name: row.teacherName,
-                lastName: row.teacherLastName,
-              })}
+              {'teacherId' in person ? (
+                row.students.length ? (
+                  row.students.map((student, index) => (
+                    <Fragment key={student.id}>
+                      {index > 0 && ', '}
+                      <PersonName person={student} />
+                    </Fragment>
+                  ))
+                ) : (
+                  <span className="text-muted-foreground">Sin alumnos</span>
+                )
+              ) : (
+                fullName({
+                  name: row.teacherName,
+                  lastName: row.teacherLastName,
+                })
+              )}
             </p>
           </li>
         ))}
