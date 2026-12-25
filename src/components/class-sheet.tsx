@@ -143,10 +143,17 @@ export function ClassSheet({
     preview,
     debtors,
     refusal,
-  } = useClassForm(source, ({ teacher, date, hours }) => {
+  } = useClassForm(source, ({ id, teacher, date, hours }) => {
     setOpen(false);
+    const isEdit = source.type === 'edit';
     toast.success(
-      `${source.type === 'edit' ? 'Guardaste' : 'Agregaste'} la clase de ${fullName(teacher)}, ${day(date)}, ${times(date, hours)}.`,
+      `${isEdit ? 'Guardaste' : 'Agregaste'} la clase de ${fullName(teacher)}, ${day(date)}, ${times(date, hours)}.`,
+      isEdit
+        ? undefined
+        : {
+            duration: 10_000,
+            action: { label: 'Ver clase', href: `/clases?clase=${id}` },
+          },
     );
   });
   const isChecking = preview.isFetching;

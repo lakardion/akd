@@ -10,7 +10,14 @@ import {
   moneyText,
   times,
 } from '../../src/format.ts';
-import { makeStudent, makeTeacher, post, read } from './api.ts';
+import {
+  makeClass,
+  makeStudent,
+  makeTeacher,
+  post,
+  read,
+  type Person,
+} from './api.ts';
 import {
   expectAccessible,
   expectNoSidewaysScroll,
@@ -52,8 +59,6 @@ const buyOneHour = async (page: Page, studentId: string) => {
   );
 };
 
-type Person = Awaited<ReturnType<typeof makeTeacher>>;
-
 /** All the student prices, the free one too. */
 const studentPrices = async (page: Page) =>
   (await read(page, 'rates.hourRates', { type: 'STUDENT' })) as {
@@ -75,37 +80,6 @@ const payClass = (page: Page, teacherId: string, id: string) =>
     },
     ['date'],
   );
-
-/** Makes a class of 2 h, by default in 2099, with its own teacher price. */
-async function makeClass(
-  page: Page,
-  teacher: Person,
-  student?: Person,
-  date = instant('2099-03-05', '21:30'),
-) {
-  const description = `Precio ${teacher.lastName}`;
-  const { result } = await (
-    await post(page, 'rates.createHourRate', {
-      type: 'TEACHER',
-      description,
-      rate: '500',
-    })
-  ).json();
-  const teacherRateId: string = result.data.json.id;
-  await post(
-    page,
-    'classSessions.create',
-    {
-      date: date.toISOString(),
-      hours: '2',
-      teacherId: teacher.id,
-      teacherRateId,
-      students: student ? [{ studentId: student.id, rate: '1000' }] : [],
-    },
-    ['date'],
-  );
-  return { date, description, teacherRateId };
-}
 
 /** Opens the detail from the row. */
 const openDetail = async (page: Page, teacher: Person) => {
@@ -882,3 +856,38 @@ for (const colorScheme of themes)
       await expectNoSidewaysScroll(page);
     }
   });
+
+test('"Ver clase" of a class added from the page of a student opens it in the list', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  await page.goto(`/alumnos/${student.id}`);
+  await page.getByRole('button', { name: 'Agregar clase' }).click();
+  const sheet = page.getByRole('dialog');
+  await fill(sheet, { teacher, hours: '1' });
+  await expect(
+    sheet.getByRole('region', { name: 'Horas que faltan' }),
+  ).toBeVisible();
+  await sheet
+    .getByRole('textbox', { name: `Precio por hora de ${student.label}` })
+    .fill('1000');
+  await saveButton(sheet).click();
+  await expect(sheet).toBeHidden();
+  await page
+    .getByRole('region', { name: 'Avisos' })
+    .getByRole('link', { name: 'Ver clase' })
+    .click();
+  const [{ id }] = await classesOf(page, teacher.id);
+  await expect(page).toHaveURL(new RegExp(`/clases\\?clase=${id}`));
+  await expect(
+    page.getByRole('dialog', { name: 'Clase', exact: true }),
+  ).toContainText(teacher.label);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.waitForTimeout(100);
+  await expect(
+    page.getByRole('region', { name: 'Lista de clases' }),
+  ).toBeFocused();
+  await post(page, 'classSessions.delete', { id });
+});

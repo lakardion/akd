@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { fullName } from '../../src/format.ts';
+import { fullName, instant } from '../../src/format.ts';
 
 const headers = { 'X-Requested-With': 'XMLHttpRequest' };
 
@@ -60,6 +60,39 @@ async function makePerson(page: Page, procedure: string) {
 
 export const makeStudent = (page: Page) => makePerson(page, 'students.create');
 export const makeTeacher = (page: Page) => makePerson(page, 'teachers.create');
+export type Person = Awaited<ReturnType<typeof makeTeacher>>;
+
+/** Makes a class of 2 h, by default in 2099, with its own teacher price. */
+export async function makeClass(
+  page: Page,
+  teacher: Person,
+  student?: Person,
+  date = instant('2099-03-05', '21:30'),
+) {
+  const description = `Precio ${teacher.lastName}`;
+  const { result } = await (
+    await post(page, 'rates.createHourRate', {
+      type: 'TEACHER',
+      description,
+      rate: '500',
+    })
+  ).json();
+  const teacherRateId: string = result.data.json.id;
+  const created = await post(
+    page,
+    'classSessions.create',
+    {
+      date: date.toISOString(),
+      hours: '2',
+      teacherId: teacher.id,
+      teacherRateId,
+      students: student ? [{ studentId: student.id, rate: '1000' }] : [],
+    },
+    ['date'],
+  );
+  const id: string = (await created.json()).result.data.json.id;
+  return { id, date, description, teacherRateId };
+}
 
 /** Replaces the answer of one procedure. `dates` are the paths of the values that are dates. The call can travel in a batch, so only its own answer changes. */
 export const answer = (

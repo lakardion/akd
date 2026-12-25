@@ -89,7 +89,12 @@ const withPrice = <T extends { rate: string }>(rows: T[]) =>
 /** The logic of the class form, for a new class or for the edit of `source.from`. */
 export function useClassForm(
   source: ClassFormSource,
-  onSaved: (saved: { teacher: Person; date: Date; hours: string }) => void,
+  onSaved: (saved: {
+    id: string;
+    teacher: Person;
+    date: Date;
+    hours: string;
+  }) => void,
 ) {
   const saved = source.type === 'edit' ? source.from : undefined;
   const teacherRates = useQuery(
@@ -197,8 +202,8 @@ export function useClassForm(
     if (debtors.some((d) => d.typedRate === undefined)) return;
     /** The fields stay editable during the save, so the toast reads them now. */
     const teacher = form.getValues('teacher')!;
-    const onSuccess = () =>
-      onSaved({ teacher, date: input.date, hours: input.hours });
+    const onSuccess = ({ id }: { id: string }) =>
+      onSaved({ id, teacher, date: input.date, hours: input.hours });
     const session = {
       ...input,
       students: input.students.map(({ studentId }) => ({

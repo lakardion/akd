@@ -1,16 +1,23 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { createFileRoute, useRouter } from '@tanstack/react-router';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { z } from 'zod';
 import { AddClass } from '../components/add-class.tsx';
-import { ClassDetail } from '../components/class-detail.tsx';
-import { ClassTable } from '../components/class-list.tsx';
+import { ClassDetail, DeleteClass } from '../components/class-detail.tsx';
+import { ClassSheet } from '../components/class-sheet.tsx';
+import {
+  ClassTable,
+  type ClassAction,
+  type ClassRow,
+} from '../components/class-list.tsx';
 import { PageHeader } from '../components/page-header.tsx';
 import { ListSkeleton } from '../components/person-list.tsx';
 import { EmptyState, ErrorState, ErrorText } from '../components/states.tsx';
 import { Button } from '../components/ui/button.tsx';
+import { toast } from '../components/ui/toast.tsx';
+import type { ClassFormSource } from '../components/use-class-form.ts';
 import { classesText } from '../format.ts';
-import { errorText, trpc } from '../trpc.ts';
+import { errorText, queryClient, trpc } from '../trpc.ts';
 
 const side = 'px-4 lg:px-6';
 
@@ -27,13 +34,44 @@ function Classes() {
   const classes = list.data?.pages.flatMap((page) => page.classSessions);
   const listRef = useRef<HTMLElement>(null);
   const focusList = () => listRef.current?.focus({ preventScroll: true });
+  /** The element that had the focus can be gone, so the focus goes to the list unless the user moved it. */
+  const keepFocus = () =>
+    setTimeout(() => {
+      if (document.activeElement === document.body) focusList();
+    });
   const loadMore = async () => {
     const { hasNextPage } = await list.fetchNextPage();
-    /** The button is gone, so the focus goes to the list unless the user moved it. */
-    if (!hasNextPage)
-      setTimeout(() => {
-        if (document.activeElement === document.body) focusList();
-      });
+    if (!hasNextPage) keepFocus();
+  };
+  const [open, setOpen] = useState<
+    | Exclude<ClassFormSource, { type: 'new' }>
+    | { type: 'delete'; row: ClassRow }
+  >();
+  /** A dialog that fades out calls this after a newer one opened, so it clears only its own. */
+  const close = () => {
+    setOpen((now) => (now === open ? undefined : now));
+    keepFocus();
+  };
+  const press = useRef(0);
+  /** The latest press wins, so a slow read never opens a form that was not asked for last. */
+  const openAction = async (type: ClassAction, row: ClassRow) => {
+    const mine = ++press.current;
+    if (type === 'delete') {
+      setOpen({ type, row });
+      return;
+    }
+    try {
+      /** A row of the list has no teacher price, which the form needs. */
+      const from = await queryClient.query(
+        trpc.classSessions.detail.queryOptions({ id: row.id }, { gcTime: 0 }),
+      );
+      /** The detail of a row is open over the list now. */
+      if (mine !== press.current || router.latestLocation.search.clase) return;
+      setOpen({ type, from });
+    } catch (error) {
+      if (mine === press.current)
+        toast.error(errorText(error) ?? '', { duration: Infinity });
+    }
   };
 
   return (
@@ -73,7 +111,12 @@ function Classes() {
             </EmptyState>
           </div>
         )}
-        {classes && classes.length > 0 && <ClassTable rows={classes} />}
+        {classes && classes.length > 0 && (
+          <ClassTable
+            rows={classes}
+            onOpen={(type, row) => void openAction(type, row)}
+          />
+        )}
         {list.hasNextPage && (
           <div className="flex flex-wrap items-center justify-center gap-4 px-4 pt-4">
             <Button
@@ -96,6 +139,21 @@ function Classes() {
           </p>
         )}
       </section>
+      {open?.type === 'delete' ? (
+        <DeleteClass
+          key={`delete-${open.row.id}`}
+          row={open.row}
+          onClose={close}
+        />
+      ) : (
+        open && (
+          <ClassSheet
+            key={`${open.type}-${open.from.id}`}
+            source={open}
+            onClose={close}
+          />
+        )
+      )}
       {clase && (
         <ClassDetail
           key={clase}
@@ -103,12 +161,14 @@ function Classes() {
           onClose={() => {
             /** A press elsewhere during the fade must not lead back here. */
             const { pathname, search } = router.latestLocation;
-            if (pathname === '/clases' && search.clase === clase)
+            if (pathname === '/clases' && search.clase === clase) {
               void navigate({
                 search: (old) => ({ ...old, clase: undefined }),
                 replace: true,
                 resetScroll: false,
               });
+              keepFocus();
+            }
           }}
         />
       )}
