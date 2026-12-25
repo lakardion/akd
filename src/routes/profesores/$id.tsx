@@ -29,6 +29,7 @@ import {
 } from '../../components/undo-payment.tsx';
 import { Money } from '../../components/values.tsx';
 import {
+  classesText,
   day,
   fullName,
   hoursText,
@@ -81,7 +82,7 @@ function TeacherHistory({ teacher }: { teacher: Teacher }) {
               date: entry.date,
               isComing: false,
               title: <strong>Pago</strong>,
-              detail: `${methodLabels[entry.paymentMethod]} · ${entry.classCount === 1 ? '1 clase' : `${entry.classCount} clases`}`,
+              detail: `${methodLabels[entry.paymentMethod]} · ${classesText(entry.classCount)}`,
               right: (
                 <b>
                   <Money value={entry.value} />
