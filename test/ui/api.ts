@@ -58,14 +58,26 @@ export async function makeStudent(page: Page) {
   return { id: id as string, ...student, label: fullName(student) };
 }
 
-/** Replaces the answer of one procedure. The call can travel in a batch, so only its own answer changes. */
-export const answer = (page: Page, procedure: string, data: unknown) =>
+/** Replaces the answer of one procedure. `dates` are the paths of the values that are dates. The call can travel in a batch, so only its own answer changes. */
+export const answer = (
+  page: Page,
+  procedure: string,
+  data: unknown,
+  dates: string[] = [],
+) =>
   page.route(new RegExp(procedure.replace('.', '\\.')), async (route) => {
     const response = await route.fetch();
     const names = decodeURIComponent(
       new URL(route.request().url()).pathname.split('/api/trpc/')[1]!,
     ).split(',');
     const body = await response.json();
-    body[names.indexOf(procedure)] = { result: { data: { json: data } } };
+    body[names.indexOf(procedure)] = {
+      result: {
+        data: {
+          json: data,
+          meta: { values: Object.fromEntries(dates.map((d) => [d, ['Date']])) },
+        },
+      },
+    };
     await route.fulfill({ response, json: body });
   });

@@ -1,13 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Student } from '../../src/components/student-actions.tsx';
 import {
+  addMonths,
   day,
   fullName,
   hours,
   hoursText,
   isoDay,
+  methodLabels,
   money,
   moneyText,
+  monthName,
   thisMonth,
   times,
 } from '../../src/format.ts';
@@ -33,6 +36,45 @@ const single = /students\.single/;
 const debts = /students\.debts/;
 const listCall = /students\.list/;
 const nextCall = /classSessions\.next/;
+const historyCall = /students\.history/;
+const history = (page: Page) => page.locator('#historial');
+const rowsOf = (page: Page) =>
+  history(page)
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell') });
+
+type Entry = {
+  id: string;
+  type: 'payment' | 'class';
+  date: string;
+  hours: string;
+  value?: string;
+  paymentMethod?: keyof typeof methodLabels;
+  teacherName?: string;
+  teacherLastName?: string;
+  isGiven?: boolean;
+  debtHours?: string;
+  isDebtPayment?: boolean;
+};
+const isComing = (e: Entry) => e.type === 'class' && !e.isGiven;
+/** The order of the rows: the coming classes first, then the rest, each newest first. */
+const ordered = (rows: Entry[]) => [
+  ...rows.filter(isComing),
+  ...rows.filter((e) => !isComing(e)),
+];
+const historyOf = (page: Page, studentId: string, month: string) =>
+  read(page, 'students.history', { studentId, month }) as Promise<Entry[]>;
+/** The first student and month of the last 3 whose history fits. */
+const monthWith = async (page: Page, fits: (rows: Entry[]) => boolean) => {
+  for (const student of await list(page))
+    for (const back of [0, 1, 2]) {
+      const month = addMonths(thisMonth(), -back);
+      const entries = await historyOf(page, student.id, month);
+      if (fits(entries)) return { student, month, entries };
+    }
+  throw new Error('No month fits');
+};
+const withPayment = (rows: Entry[]) => rows.some((e) => e.type === 'payment');
 
 type Next = {
   date: string;
@@ -267,17 +309,26 @@ for (const colorScheme of themes)
       isActive: false,
     });
     const owed = await debtsOf(page, debtor.id);
+    const paid = await monthWith(
+      page,
+      (rows) => withPayment(rows) && rows.some((e) => e.type === 'class'),
+    );
+    const owing = await monthWith(page, (rows) =>
+      rows.some((e) => Number(e.debtHours) > 0),
+    );
     for (const size of [
       { width: 1440, height: 900 },
       { width: 320, height: 700 },
     ]) {
       await page.setViewportSize(size);
-      for (const [student, label] of [
+      for (const [student, label, month] of [
         [debtor.id, fullName(debtor)],
         [id, fullName(long)],
         [inactive.id, inactive.label],
-      ]) {
-        await page.goto(`/alumnos/${student}`);
+        [paid.student.id, fullName(paid.student), paid.month],
+        [owing.student.id, fullName(owing.student), owing.month],
+      ] as const) {
+        await page.goto(`/alumnos/${student}${month ? `?mes=${month}` : ''}`);
         await expect(
           paneOf(page).getByRole('heading', { level: 1 }),
         ).toHaveText(label!);
@@ -287,8 +338,10 @@ for (const colorScheme of themes)
             paneOf(page).locator('details').getByRole('listitem'),
           ).toHaveCount(owed.length);
         }
-        await expect(nextRegion(page).getByRole('status')).toHaveCount(0);
-        await expectAccessible(page, '[data-slot=person-pane]');
+        await expect(
+          page.getByRole('status').filter({ hasText: 'Cargando' }),
+        ).toHaveCount(0);
+        await expectAccessible(page);
         await expectNoSidewaysScroll(page);
       }
     }
@@ -501,4 +554,192 @@ test('"Ir al historial" moves the focus there on a phone and is hidden on a desk
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(link).toBeHidden();
+});
+
+test('a month shows its entries in order, with the totals of the API', async ({
+  page,
+}) => {
+  const { student, month, entries } = await monthWith(
+    page,
+    (rows) => withPayment(rows) && rows.some((e) => e.type === 'class'),
+  );
+  await page.goto(`/alumnos/${student.id}?mes=${month}`);
+  const rows = rowsOf(page);
+  await expect(rows).toHaveCount(entries.length + 1);
+  await expect(history(page).getByRole('columnheader')).toHaveText([
+    'Fecha',
+    'Detalle',
+    'Usó',
+    'Compró',
+  ]);
+  for (const [i, e] of ordered(entries).entries()) {
+    const cells = rows.nth(i).getByRole('cell');
+    const exact = (cell: number, text: string) =>
+      expect(cells.nth(cell).getByText(text, { exact: true })).toBeVisible();
+    await expect(cells.nth(0)).toHaveText(day(new Date(e.date)));
+    if (e.type === 'payment') {
+      await expect(cells.nth(1).getByRole('strong')).toHaveText(
+        e.isDebtPayment ? 'Cobro de deuda' : 'Cobro',
+      );
+      await expect(cells.nth(1)).toContainText(methodLabels[e.paymentMethod!]);
+      await expect(
+        cells.nth(1).getByRole('button', { name: /^Deshacer/ }),
+      ).toBeVisible();
+      await expect(cells.nth(2)).toBeEmpty();
+      await exact(3, hours(e.hours));
+      await exact(3, money(e.value!));
+    } else {
+      await expect(cells.nth(1)).toContainText(
+        times(new Date(e.date), e.hours),
+      );
+      await expect(cells.nth(1)).toContainText(
+        fullName({ name: e.teacherName!, lastName: e.teacherLastName! }),
+      );
+      await exact(2, hours(e.hours));
+      await expect(cells.nth(3)).toBeEmpty();
+    }
+  }
+  const sum = (type: Entry['type']) =>
+    entries
+      .filter((e) => e.type === type)
+      .reduce((n, e) => n + Number(e.hours), 0);
+  const total = rows.last();
+  await expect(total.getByRole('rowheader')).toHaveText('Total del mes');
+  await expect(total.getByRole('cell')).toHaveText([
+    '',
+    `Usó ${hours(sum('class'))}`,
+    `Compró ${hours(sum('payment'))}`,
+  ]);
+});
+
+test('the coming classes have their group, and "Debe" marks the owed ones', async ({
+  page,
+}) => {
+  const lesson = {
+    type: 'class',
+    hours: '2.00',
+    teacherName: 'Ana',
+    teacherLastName: 'Paz',
+  } as const;
+  const given = {
+    ...lesson,
+    id: 'c',
+    date: '2020-01-10T22:00:00.000Z',
+    isGiven: true,
+    debtHours: '2.00',
+  };
+  const coming = {
+    ...lesson,
+    id: 'a',
+    date: '2099-01-15T22:00:00.000Z',
+    isGiven: false,
+    debtHours: '1.00',
+  };
+  const paid = {
+    id: 'b',
+    type: 'payment',
+    date: '2020-01-12T15:00:00.000Z',
+    hours: '1.00',
+    value: '1000.00',
+    paymentMethod: 'CASH',
+  } as const;
+  await answer(
+    page,
+    'students.history',
+    [given, coming, paid],
+    ['0.date', '1.date', '2.date'],
+  );
+  await page.goto(`/alumnos/${(await list(page))[0]!.id}`);
+  const groups = history(page).locator('tbody');
+  await expect(groups.getByRole('rowheader')).toHaveText([
+    'Clases futuras',
+    'Hasta hoy',
+  ]);
+  const rowsIn = (group: number) =>
+    groups
+      .nth(group)
+      .getByRole('row')
+      .filter({ has: page.getByRole('cell') });
+  const future = new Date(coming.date);
+  await expect(rowsIn(0)).toHaveCount(1);
+  await expect(rowsIn(0)).toContainText(day(future));
+  await expect(rowsIn(0)).toContainText(times(future, coming.hours));
+  await expect(rowsIn(0)).toContainText(`Debe ${hoursText(1)}`);
+  await expect(rowsIn(0)).toHaveClass(/text-muted-foreground/);
+  await expect(rowsIn(1)).toHaveCount(2);
+  await expect(rowsIn(1).first()).toContainText(day(new Date(given.date)));
+  await expect(rowsIn(1).first()).toContainText('Debe');
+  await expect(rowsIn(1).first()).not.toContainText(/Debe\s+\d/);
+  await expect(rowsIn(1).last()).toContainText(day(new Date(paid.date)));
+});
+
+test('a month with none has its own address, and "Back" returns', async ({
+  page,
+}) => {
+  const { id } = await makeStudent(page);
+  const status = history(page)
+    .getByRole('group', { name: 'Mes' })
+    .getByRole('status');
+  const previous = addMonths(thisMonth(), -1);
+  await page.goto(`/alumnos/${id}`);
+  await expect(
+    history(page).getByText(`No hay movimientos en ${monthName(thisMonth())}.`),
+  ).toBeVisible();
+  await history(page).getByRole('button', { name: 'Mes anterior' }).click();
+  await expect(status).toHaveText(monthName(previous));
+  expect(new URL(page.url()).searchParams.get('mes')).toBe(previous);
+  await page.goBack();
+  await expect(status).toHaveText(monthName(thisMonth()));
+  expect(new URL(page.url()).search).toBe('');
+  await history(page).getByRole('button', { name: 'Mes anterior' }).click();
+  await history(page).getByRole('button', { name: 'Este mes' }).click();
+  await expect(status).toHaveText(monthName(thisMonth()));
+  expect(new URL(page.url()).search).toBe('');
+  await page.goto(`/alumnos/${id}?mes=2026-13`);
+  await expect(status).toHaveText(monthName(thisMonth()));
+});
+
+test('on a phone the totals come first and each day shows once', async ({
+  page,
+}) => {
+  const { student, month, entries } = await monthWith(page, withPayment);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto(`/alumnos/${student.id}?mes=${month}`);
+  const body = rowsOf(page);
+  await expect(body).toHaveCount(entries.length + 1);
+  await expect(history(page).getByRole('columnheader')).toHaveCount(0);
+  const [totals, first] = await Promise.all(
+    [body.last(), body.first()].map((row) => row.boundingBox()),
+  );
+  expect(totals!.y).toBeLessThan(first!.y);
+  const sums = await body.last().getByRole('cell').all();
+  const ys = await Promise.all(
+    sums.map(async (c) => (await c.boundingBox())!.y),
+  );
+  expect(new Set(ys).size).toBe(1);
+  const dates = await history(page)
+    .getByRole('cell')
+    .filter({ has: page.locator('time') })
+    .all();
+  const widths = await Promise.all(
+    dates.map(async (c) => (await c.boundingBox())!.width),
+  );
+  const days = new Set(
+    ordered(entries).map((e) => `${isComing(e)}${isoDay(new Date(e.date))}`),
+  );
+  expect(widths.filter((w) => w > 1)).toHaveLength(days.size);
+});
+
+test('a failed load of the history shows its own error, keeps the focus and retries', async ({
+  page,
+}) => {
+  const { student, month, entries } = await monthWith(page, withPayment);
+  await page.route(historyCall, (route) => route.abort());
+  await page.goto(`/alumnos/${student.id}?mes=${month}`);
+  await expect(history(page).getByRole('alert')).toBeVisible();
+  await page.unroute(historyCall);
+  await history(page).getByRole('button', { name: 'Reintentar' }).click();
+  await expect(rowsOf(page)).toHaveCount(entries.length + 1);
+  await expect(history(page).getByRole('alert')).toHaveCount(0);
+  await expect(history(page)).toBeFocused();
 });
