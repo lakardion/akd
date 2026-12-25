@@ -1,15 +1,15 @@
 import { Combobox } from '@base-ui/react/combobox';
 import { Check, ChevronDown, X } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
+import { fullName } from '../../format.ts';
+import type { Person } from '../person-picker.tsx';
 import { inputClasses } from './input.tsx';
 import { popupClasses, topLayer } from './popup.ts';
 import { ValidationError } from './validation-error.tsx';
 
-export type Option = { value: string; label: string };
-
 /** One option or `null`, or a list with `multiple`. */
 type Choice<Multiple extends boolean> = Required<
-  Pick<Combobox.Root.Props<Option, Multiple>, 'value' | 'onValueChange'>
+  Pick<Combobox.Root.Props<Person, Multiple>, 'value' | 'onValueChange'>
 >;
 
 /** A field that picks one option, or many with `multiple`, from a search on the server. */
@@ -28,7 +28,7 @@ export function SearchPicker<Multiple extends boolean = false>({
   placeholder: string;
   multiple?: Multiple;
   /** The result of the last search. */
-  options: Option[];
+  options: Person[];
   /** True until `options` belong to the last search: they are hidden until then. */
   isLoading: boolean;
   /** Called when the user stops typing, and with an empty text after a choice. */
@@ -41,7 +41,7 @@ export function SearchPicker<Multiple extends boolean = false>({
   const id = useId();
   const errorId = `${id}-error`;
   const isSearching = isWaiting || isLoading;
-  const chosen: Option[] = Array.isArray(value) ? value : [];
+  const chosen: Person[] = Array.isArray(value) ? value : [];
   const input = (
     <Combobox.Input
       id={id}
@@ -61,13 +61,15 @@ export function SearchPicker<Multiple extends boolean = false>({
   return (
     <div ref={container} className="flex flex-col gap-2">
       <label htmlFor={id}>{label}</label>
-      <Combobox.Root<Option, Multiple>
+      <Combobox.Root<Person, Multiple>
         multiple={multiple}
         value={value}
         onValueChange={onValueChange}
         items={isSearching ? [] : options}
         filter={null}
-        isItemEqualToValue={(a, b) => a.value === b.value}
+        itemToStringLabel={fullName}
+        itemToStringValue={(person) => person.id}
+        isItemEqualToValue={(a, b) => a.id === b.id}
         onInputValueChange={(text, { reason }) => {
           clearTimeout(timer.current);
           setIsWaiting(true);
@@ -81,14 +83,16 @@ export function SearchPicker<Multiple extends boolean = false>({
           {/** Without `multiple`, the arrow keys of `Chips` fail on the value `null`. */}
           {multiple ? (
             <Combobox.Chips className="flex flex-wrap gap-1">
-              {chosen.map((option) => (
+              {chosen.map((person) => (
                 <Combobox.Chip
-                  key={option.value}
-                  aria-label={option.label}
+                  key={person.id}
+                  aria-label={fullName(person)}
                   className="flex items-center gap-1 rounded-md bg-accent px-2 outline-none focus:ring-2 focus:ring-blackish-900"
                 >
-                  {option.label}
-                  <Combobox.ChipRemove aria-label={`Quitar ${option.label}`}>
+                  {fullName(person)}
+                  <Combobox.ChipRemove
+                    aria-label={`Quitar ${fullName(person)}`}
+                  >
                     <X size={16} />
                   </Combobox.ChipRemove>
                 </Combobox.Chip>
@@ -117,13 +121,13 @@ export function SearchPicker<Multiple extends boolean = false>({
                 </p>
               </Combobox.Empty>
               <Combobox.List className="max-h-[min(--spacing(60),var(--available-height))] overflow-y-auto overscroll-contain">
-                {(option: Option) => (
+                {(person: Person) => (
                   <Combobox.Item
-                    key={option.value}
-                    value={option}
+                    key={person.id}
+                    value={person}
                     className="flex cursor-pointer items-center justify-between px-3 py-1 data-highlighted:bg-accent-200"
                   >
-                    {option.label}
+                    {fullName(person)}
                     <Combobox.ItemIndicator>
                       <Check size={16} />
                     </Combobox.ItemIndicator>

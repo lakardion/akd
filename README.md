@@ -28,7 +28,7 @@ You need Node 24.2 or later, pnpm 12 and a Postgres server.
 
 Checks: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. The tests run in memory. The tests of simultaneous writes need a real server and are skipped without one. Set `TEST_DATABASE_URL` to an empty database for them.
 
-Set the time zone of the computer to Argentina. The app shows and saves dates in the time zone of the browser.
+Set the time zone of the computer to Argentina. The app saves the hour of a class in Argentine time, but some pages still show dates in the time zone of the browser.
 
 ### Browser checks
 

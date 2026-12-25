@@ -1,0 +1,196 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  keepPreviousData,
+  skipToken,
+  useMutation,
+  useQuery,
+} from '@tanstack/react-query';
+import type { inferRouterOutputs } from '@trpc/server';
+import { useEffect, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { z } from 'zod';
+import { hours, rate, typed } from '../amounts.ts';
+import { instant, isoDay, time } from '../format.ts';
+import type { AppRouter } from '../server/router/index.ts';
+import { errorText, trpc } from '../trpc.ts';
+import type { Person } from './person-picker.tsx';
+
+type ClassDetail = inferRouterOutputs<AppRouter>['classSessions']['detail'];
+
+/** What opens the form. A copy is a new class, one week after the saved one. */
+export type ClassFormSource =
+  | { type: 'new'; student?: Person; teacher?: Person }
+  | { type: 'edit' | 'copy'; from: ClassDetail };
+
+/** The offset of Argentina is fixed, so a week is always this long. */
+const WEEK = 7 * 86_400_000;
+
+const required = z.string().min(1, 'Requerido');
+const person = z.object({
+  id: z.string(),
+  name: z.string(),
+  lastName: z.string(),
+});
+
+/** Gives the facts of the class as the API takes them. */
+export const classFacts = z
+  .object({
+    day: required,
+    time: required,
+    teacher: person
+      .nullable()
+      .transform((teacher) => teacher?.id ?? '')
+      .pipe(required),
+    teacherRateId: required,
+    hours: typed(hours),
+    students: z.array(person),
+  })
+  .transform(({ day, time, teacher, students, ...rest }) => ({
+    ...rest,
+    date: instant(day, time),
+    teacherId: teacher,
+    students: students.map((student) => ({ studentId: student.id })),
+  }));
+
+/** Gives the values that the form starts with. */
+export function startValues(
+  source: ClassFormSource,
+): z.input<typeof classFacts> {
+  if (source.type === 'new')
+    return {
+      day: isoDay(),
+      time: '08:00',
+      teacher: source.teacher ?? null,
+      teacherRateId: '',
+      hours: '',
+      students: source.student ? [source.student] : [],
+    };
+  const { from } = source;
+  const date =
+    source.type === 'copy' ? new Date(from.date.getTime() + WEEK) : from.date;
+  return {
+    day: isoDay(date),
+    time: time(date),
+    teacher: {
+      id: from.teacherId,
+      name: from.teacherName,
+      lastName: from.teacherLastName,
+    },
+    teacherRateId: from.teacherRateId,
+    hours: from.hours,
+    students: from.students,
+  };
+}
+
+/** The logic of the class form, for a new class or for the edit of `source.from`. */
+export function useClassForm(source: ClassFormSource, onSaved: () => void) {
+  const saved = source.type === 'edit' ? source.from : undefined;
+  const teacherRates = useQuery(
+    trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }, { gcTime: 0 }),
+  );
+  const create = useMutation(trpc.classSessions.create.mutationOptions());
+  const update = useMutation(trpc.classSessions.update.mutationOptions());
+  const isSaving = create.isPending || update.isPending;
+
+  const form = useForm({
+    resolver: zodResolver(classFacts),
+    defaultValues: startValues(source),
+  });
+  /** The debt rates by student id. A rate stays here when its field goes away. */
+  const [rates, setRates] = useState<Record<string, string>>({});
+  const [rateErrors, setRateErrors] = useState<Record<string, string>>({});
+
+  const values = useWatch({ control: form.control });
+  const facts = classFacts.safeParse(values).data;
+  /**
+   * The last answer stays while a new one loads. During the save it is off, or
+   * the refresh after the save would show the debts of a second class. A
+   * refused save turns it on again, which loads the balances that changed.
+   * With `gcTime` 0 a form that opens again never shows the debts from before
+   * the last save.
+   */
+  const preview = useQuery(
+    trpc.classSessions.preview.queryOptions(
+      facts?.students.length ? { ...facts, id: saved?.id } : skipToken,
+      { placeholderData: keepPreviousData, gcTime: 0, enabled: !isSaving },
+    ),
+  );
+
+  /**
+   * The rate of the saved class comes first, also when it is inactive now. It
+   * shows the price that the class keeps, not the one of the price list. A copy
+   * shows it only until the list is there.
+   */
+  const kept =
+    source.type === 'edit' ||
+    (source.type === 'copy' && teacherRates.data === undefined)
+      ? source.from
+      : undefined;
+  const rateOptions = [
+    ...(kept
+      ? [
+          {
+            id: kept.teacherRateId,
+            description: kept.teacherRateDescription,
+            rate: kept.teacherRate,
+          },
+        ]
+      : []),
+    ...(teacherRates.data ?? []).filter((r) => r.id !== kept?.teacherRateId),
+  ];
+  const isRateGone =
+    teacherRates.isSuccess &&
+    Boolean(values.teacherRateId) &&
+    !rateOptions.some((r) => r.id === values.teacherRateId);
+  useEffect(() => {
+    if (isRateGone) form.setValue('teacherRateId', '');
+  }, [isRateGone, form]);
+
+  const chosen = new Set(values.students?.map((student) => student.id));
+  const debtors = (preview.data ?? [])
+    .filter((d) => chosen.has(d.studentId))
+    .map((d) => ({
+      ...d,
+      rate: rates[d.studentId] ?? '',
+      error: rateErrors[d.studentId],
+      setRate: (text: string) => {
+        setRates((all) => ({ ...all, [d.studentId]: text }));
+        setRateErrors((all) => ({ ...all, [d.studentId]: '' }));
+      },
+    }));
+
+  const save = form.handleSubmit((input) => {
+    const errors: Record<string, string> = {};
+    const typedRates: Record<string, string> = {};
+    for (const { studentId, rate: typedText } of debtors) {
+      const text = typedText.trim();
+      /** The server refuses a missing rate, with the names. */
+      if (!text) continue;
+      const result = typed(rate).safeParse(text);
+      if (result.success) typedRates[studentId] = result.data;
+      else errors[studentId] = result.error.issues[0]!.message;
+    }
+    setRateErrors(errors);
+    if (Object.keys(errors).length) return;
+    const session = {
+      ...input,
+      students: input.students.map(({ studentId }) => ({
+        studentId,
+        rate: typedRates[studentId],
+      })),
+    };
+    if (saved)
+      update.mutate({ ...session, id: saved.id }, { onSuccess: onSaved });
+    else create.mutate(session, { onSuccess: onSaved });
+  });
+
+  return {
+    form,
+    save,
+    isSaving,
+    rateOptions,
+    rateOptionsError: errorText(teacherRates.error),
+    debtors,
+    refusal: errorText(preview.error ?? create.error ?? update.error),
+  };
+}

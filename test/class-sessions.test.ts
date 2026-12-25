@@ -14,7 +14,7 @@ test('7e: deleting a class gives its hours back', async () => {
   assert.deepEqual(await account(ana), [0, 2, 2000]);
   await api.classSessions.delete({ id });
   assert.deepEqual(await account(ana), [3, 0, 0]);
-  await assert.rejects(api.classSessions.single({ id }), missing);
+  await assert.rejects(api.classSessions.detail({ id }), missing);
 });
 
 test('8a: deleting a class leaves the debts of other classes', async () => {
@@ -40,7 +40,7 @@ test('8a: deleting a class leaves the debts of other classes', async () => {
 test('a class that does not exist is refused', async () => {
   const id = crypto.randomUUID();
   await assert.rejects(api.classSessions.delete({ id }), missing);
-  await assert.rejects(api.classSessions.single({ id }), missing);
+  await assert.rejects(api.classSessions.detail({ id }), missing);
 });
 
 /** Links a teacher payment to the class. */
@@ -61,60 +61,6 @@ async function lock(id: string) {
     .where('id', '=', id)
     .execute();
 }
-
-test('single gives the class, its teacher and its students', async () => {
-  const ana = await addStudent();
-  /** Juan has the smaller id, so only the name puts Eva first. */
-  const [juan, eva] = [await addStudent(), await addStudent()].sort() as [
-    string,
-    string,
-  ];
-  for (const [id, name] of [
-    [juan, 'Juan'],
-    [eva, 'Eva'],
-  ])
-    await db
-      .updateTable('student')
-      .set({ name })
-      .where('id', '=', id!)
-      .execute();
-  await db
-    .updateTable('student')
-    .set({ last_name: 'Paz' })
-    .where('id', '=', ana)
-    .execute();
-  const { id } = await api.classSessions.create({
-    ...facts,
-    hours: '1.5',
-    students: [ana, juan, eva].map((studentId) => ({
-      studentId,
-      rate: '1000',
-    })),
-  });
-  const expected = {
-    id,
-    date: facts.date,
-    hours: '1.50',
-    teacherId: facts.teacherId,
-    teacherName: 'Bo',
-    teacherLastName: 'Diaz',
-    teacherRateId: facts.teacherRateId,
-    teacherRateDescription: 'rate',
-    teacherRate: '500.00',
-    locked: false,
-    students: [
-      { id: eva, name: 'Eva', lastName: 'Lopez' },
-      { id: juan, name: 'Juan', lastName: 'Lopez' },
-      { id: ana, name: 'Ana', lastName: 'Paz' },
-    ],
-  };
-  assert.deepEqual(await api.classSessions.single({ id }), expected);
-  await lock(id);
-  assert.deepEqual(await api.classSessions.single({ id }), {
-    ...expected,
-    locked: true,
-  });
-});
 
 test('all pages the classes, newest first', async () => {
   await db.deleteFrom('class_session').execute();

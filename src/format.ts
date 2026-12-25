@@ -66,7 +66,8 @@ export const day = (date: Date) => {
   return `${p.weekday}${nbsp}${p.day}/${p.month}${year && `/${year}`}`;
 };
 
-const time = (date: Date) => {
+/** `08:00`, in Argentine time. */
+export const time = (date: Date) => {
   const p = parts(date);
   return `${p.hour}:${p.minute}`;
 };

@@ -16,11 +16,11 @@ import { errorText, trpc } from '../trpc.ts';
 /** With `gcTime` 0 the form never opens with the values before the last edit. */
 function EditClass({ id, onClose }: { id: string; onClose: () => void }) {
   const { data, error } = useQuery(
-    trpc.classSessions.single.queryOptions({ id }, { gcTime: 0 }),
+    trpc.classSessions.detail.queryOptions({ id }, { gcTime: 0 }),
   );
   if (!data && error) return <ValidationError message={errorText(error)} />;
   if (!data) return <Spinner />;
-  return <ClassForm saved={data} onClose={onClose} />;
+  return <ClassForm source={{ type: 'edit', from: data }} onClose={onClose} />;
 }
 
 function DeleteClass({ id, onClose }: { id: string; onClose: () => void }) {
