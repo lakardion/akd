@@ -191,6 +191,15 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 input[type='number'] {
   -moz-appearance: textfield;
 }

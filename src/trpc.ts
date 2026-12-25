@@ -28,13 +28,14 @@ export const errorText = (error: unknown) => {
   return isRefusal(error) ? error.message : 'Algo salió mal. Probá de nuevo.';
 };
 
-/** A write is pending until the queries on the screen are fresh again. */
+/** A write is pending until the queries on the screen are fresh again. A refused one refreshes them too, but shows its reason at once. */
 export const queryClient: QueryClient = new QueryClient({
   mutationCache: new MutationCache({
     onSuccess: () => queryClient.invalidateQueries(),
+    onError: () => void queryClient.invalidateQueries(),
   }),
   defaultOptions: {
-    queries: { retry: (count, error) => count < 3 && !isRefusal(error) },
+    queries: { retry: (count, error) => count < 1 && !isRefusal(error) },
   },
 });
 
