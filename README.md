@@ -30,6 +30,34 @@ Checks: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`. The tests run 
 
 Set the time zone of the computer to Argentina. The app shows and saves dates in the time zone of the browser.
 
+### Browser checks
+
+`pnpm test:ui` checks the screens in Chromium with Playwright and axe. Each run creates the tables, fills them with invented data, starts the app on its own port (5299) and runs the checks.
+
+Install the browser once:
+
+```sh
+pnpm exec playwright install chromium
+```
+
+Make a second database, apart from the one of `pnpm dev`:
+
+```sh
+docker exec akd-db createdb -U postgres akd_ui
+```
+
+Run the checks:
+
+```sh
+TEST_UI_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/akd_ui pnpm test:ui
+```
+
+The connection string needs a password. If the server asks for none, use any text.
+
+Each run deletes all the data of that database. Never name the database of `pnpm dev`. The checks refuse a server that is not on your computer.
+
+`scripts/seed-demo.ts` fills the development database with the same invented data. Set `MIGRATION_DATABASE_URL` and run `node scripts/seed-demo.ts`. With `--reset`, it deletes the data of that database first.
+
 ## Deploy
 
 Never commit these values, because this repository is public:
