@@ -1,5 +1,6 @@
 import { skipToken, useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import type { inferRouterOutputs } from '@trpc/server';
 import { useId, useState, type ReactNode } from 'react';
 import { hours, typed } from '../amounts.ts';
 import {
@@ -10,6 +11,7 @@ import {
   moneyText,
   type Method,
 } from '../format.ts';
+import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { ButtonLink } from './button-link.tsx';
 import { DayField, MethodField, TextField } from './fields.tsx';
@@ -157,6 +159,41 @@ function ChargeForm({
   );
 }
 
+/** The classes that a student owes, one row each, with what each costs. */
+export function OwedClasses({
+  rows,
+}: {
+  rows: inferRouterOutputs<AppRouter>['students']['debts'];
+}) {
+  return (
+    <ul>
+      {rows.map((row) => (
+        <li key={row.id} className="flex justify-between gap-4 border-b py-2">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <DateText date={row.date} />
+            {!row.isGiven && (
+              <span className="text-muted-foreground"> · futura</span>
+            )}
+            <span className="block text-sm text-muted-foreground">
+              {fullName({
+                name: row.teacherName,
+                lastName: row.teacherLastName,
+              })}
+            </span>
+          </span>
+          <span className="text-right whitespace-nowrap">
+            <Money value={row.amount} />
+            <span className="block text-sm text-muted-foreground">
+              <Hours short value={row.hours} /> ×{' '}
+              <Money short value={row.rate} />
+            </span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Charges all the classes that a student owes. */
 function DebtSheet({
   student,
@@ -209,34 +246,7 @@ function DebtSheet({
           {debts.data?.length === 0 && (
             <EmptyState>Ya no debe ninguna clase.</EmptyState>
           )}
-          <ul>
-            {debts.data?.map((row) => (
-              <li
-                key={row.id}
-                className="flex justify-between gap-4 border-b py-2"
-              >
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                  <DateText date={row.date} />
-                  {!row.isGiven && (
-                    <span className="text-muted-foreground"> · futura</span>
-                  )}
-                  <span className="block text-sm text-muted-foreground">
-                    {fullName({
-                      name: row.teacherName,
-                      lastName: row.teacherLastName,
-                    })}
-                  </span>
-                </span>
-                <span className="text-right whitespace-nowrap">
-                  <Money value={row.amount} />
-                  <span className="block text-sm text-muted-foreground">
-                    <Hours short value={row.hours} /> ×{' '}
-                    <Money short value={row.rate} />
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
+          {debts.data && <OwedClasses rows={debts.data} />}
         </section>
       )}
     </ChargeForm>

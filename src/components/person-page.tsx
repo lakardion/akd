@@ -1,7 +1,12 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowDown, ArrowLeft } from 'lucide-react';
+import { useId, type ReactNode } from 'react';
+import { fullName, times } from '../format.ts';
+import { errorText, trpc } from '../trpc.ts';
 import { PageHeader } from './page-header.tsx';
+import { Bone, ErrorState, Skeleton } from './states.tsx';
+import { DateText } from './values.tsx';
 
 /** The page of one person: the pane with the facts and the actions, and the history beside it, or below it on a phone. `--actions-height` is the height of the sticky actions, so a focused control scrolls clear of them. A `data-reason` text in the actions makes the bar higher and takes a line of its own. */
 export function PersonPage({
@@ -79,5 +84,74 @@ export function PersonPage({
         </section>
       )}
     </div>
+  );
+}
+
+/** The next classes of a student, with a link on a phone down to the history. */
+export function NextClasses({ studentId }: { studentId: string }) {
+  const headingId = useId();
+  const { data, error, isFetching, isPending, refetch } = useQuery(
+    trpc.classSessions.next.queryOptions({ studentId }),
+  );
+  return (
+    <section
+      aria-labelledby={headingId}
+      className="-mx-4 border-t px-4 pb-4 lg:-mx-6 lg:px-6"
+    >
+      <div className="flex min-h-11 items-center justify-between gap-2">
+        <h2 id={headingId} className="font-bold">
+          Próximas clases
+        </h2>
+        <a
+          href="#historial"
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold underline underline-offset-4 lg:hidden"
+          onClick={(event) => {
+            event.preventDefault();
+            const history = document.getElementById('historial');
+            history?.scrollIntoView();
+            history?.focus({ preventScroll: true });
+          }}
+        >
+          Ir al historial
+          <ArrowDown aria-hidden className="size-4" />
+        </a>
+      </div>
+      {error && (
+        <ErrorState isRetrying={isFetching} onRetry={() => void refetch()}>
+          {errorText(error)}
+        </ErrorState>
+      )}
+      {isPending && !error && (
+        <Skeleton className="flex flex-col gap-3">
+          <Bone className="w-2/3" />
+          <Bone className="w-1/2" />
+        </Skeleton>
+      )}
+      {data?.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          No hay clases programadas.
+        </p>
+      )}
+      <ol className="divide-y">
+        {data?.map((row) => (
+          <li key={row.id} className="py-2">
+            <p className="flex flex-wrap justify-between gap-x-4">
+              <b className="font-bold">
+                <DateText date={row.date} />
+              </b>
+              <span className="text-muted-foreground">
+                {times(row.date, row.hours)}
+              </span>
+            </p>
+            <p className="wrap-anywhere">
+              {fullName({
+                name: row.teacherName,
+                lastName: row.teacherLastName,
+              })}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

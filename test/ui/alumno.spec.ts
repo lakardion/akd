@@ -1,11 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Student } from '../../src/components/student-actions.tsx';
 import {
+  day,
   fullName,
   hours,
   hoursText,
+  isoDay,
   money,
   moneyText,
+  thisMonth,
+  times,
 } from '../../src/format.ts';
 import { answer, makeStudent, post, read } from './api.ts';
 import {
@@ -26,6 +30,31 @@ failOnPageFailures(
 const list = (page: Page): Promise<Student[]> => read(page, 'students.list');
 const paneOf = (page: Page) => page.locator('[data-slot=person-pane]');
 const single = /students\.single/;
+const debts = /students\.debts/;
+const listCall = /students\.list/;
+const nextCall = /classSessions\.next/;
+
+type Next = {
+  date: string;
+  hours: string;
+  teacherName: string;
+  teacherLastName: string;
+};
+type Debt = { date: string; amount: string };
+const debtsOf = (page: Page, studentId: string): Promise<Debt[]> =>
+  read(page, 'students.debts', { studentId });
+const nextOf = (page: Page, studentId: string): Promise<Next[]> =>
+  read(page, 'classSessions.next', { studentId });
+const nextRegion = (page: Page) =>
+  paneOf(page).getByRole('region', { name: 'Próximas clases' });
+const owedLink = (page: Page) =>
+  paneOf(page).getByText('Ver clases adeudadas', { exact: true });
+/** An active student with a debt and a coming class. */
+const debtorWithComing = async (page: Page) =>
+  (await list(page)).find(
+    (s) =>
+      s.isActive && Number(s.debtHours) > 0 && Number(s.comingDebtAmount) > 0,
+  )!;
 
 test('a student with a debt shows it, the coming part and the studies', async ({
   page,
@@ -174,16 +203,18 @@ test('a failed refresh keeps the old data with the error above it', async ({
   const debtor = (await list(page)).find((s) => Number(s.debtHours) > 0)!;
   await page.goto(`/alumnos/${debtor.id}`);
   const pane = paneOf(page);
+  /** The refresh also asks for the next classes, so the pane can show a second alert. */
+  const account = pane.locator('div:has(> dl)');
   await expect(pane.getByText(money(debtor.debtAmount))).toBeVisible();
   await page.route(single, (route) => route.abort());
   await page.evaluate(() =>
     window.dispatchEvent(new Event('visibilitychange')),
   );
-  await expect(pane.getByRole('alert')).toBeVisible();
+  await expect(account.getByRole('alert')).toBeVisible();
   await expect(pane.getByText(money(debtor.debtAmount))).toBeVisible();
   await page.unroute(single);
-  await pane.getByRole('button', { name: 'Reintentar' }).click();
-  await expect(pane.getByRole('alert')).toHaveCount(0);
+  await account.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(account.getByRole('alert')).toHaveCount(0);
   await expect(pane.getByText(money(debtor.debtAmount))).toBeVisible();
 });
 
@@ -235,6 +266,7 @@ for (const colorScheme of themes)
       id: inactive.id,
       isActive: false,
     });
+    const owed = await debtsOf(page, debtor.id);
     for (const size of [
       { width: 1440, height: 900 },
       { width: 320, height: 700 },
@@ -249,8 +281,224 @@ for (const colorScheme of themes)
         await expect(
           paneOf(page).getByRole('heading', { level: 1 }),
         ).toHaveText(label!);
+        if (student === debtor.id) {
+          await owedLink(page).click();
+          await expect(
+            paneOf(page).locator('details').getByRole('listitem'),
+          ).toHaveCount(owed.length);
+        }
+        await expect(nextRegion(page).getByRole('status')).toHaveCount(0);
         await expectAccessible(page, '[data-slot=person-pane]');
         await expectNoSidewaysScroll(page);
       }
     }
   });
+
+test('the next classes equal the API, and a new student has none', async ({
+  page,
+}) => {
+  const debtor = await debtorWithComing(page);
+  const rows = await nextOf(page, debtor.id);
+  expect(rows.length).toBeGreaterThan(0);
+  await page.goto(`/alumnos/${debtor.id}`);
+  const items = nextRegion(page).getByRole('listitem');
+  await expect(items).toHaveCount(rows.length);
+  for (const [index, row] of rows.entries()) {
+    const date = new Date(row.date);
+    await expect(items.nth(index)).toContainText(day(date));
+    await expect(items.nth(index)).toContainText(times(date, row.hours));
+    await expect(items.nth(index)).toContainText(
+      fullName({ name: row.teacherName, lastName: row.teacherLastName }),
+    );
+  }
+
+  const { id } = await makeStudent(page);
+  await page.goto(`/alumnos/${id}`);
+  await expect(
+    nextRegion(page).getByText('No hay clases programadas.'),
+  ).toBeVisible();
+  await expect(nextRegion(page).getByRole('listitem')).toHaveCount(0);
+});
+
+test('the owed classes equal the API, and a student with no debt has none', async ({
+  page,
+}) => {
+  const debtor = await debtorWithComing(page);
+  const rows = await debtsOf(page, debtor.id);
+  await page.goto(`/alumnos/${debtor.id}`);
+  const details = paneOf(page).locator('details');
+  await owedLink(page).click();
+  const items = details.getByRole('listitem');
+  await expect(items).toHaveCount(rows.length);
+  for (const [index, row] of rows.entries())
+    await expect(items.nth(index)).toContainText(money(row.amount));
+
+  const { id } = await makeStudent(page);
+  await page.goto(`/alumnos/${id}`);
+  await expect(nextRegion(page)).toBeVisible();
+  await expect(owedLink(page)).toHaveCount(0);
+});
+
+test('a cobro with the owed list open asks for the debts once for the sheet and not after the save', async ({
+  page,
+}) => {
+  const debtor = await debtorWithComing(page);
+  const rows = await debtsOf(page, debtor.id);
+  let asked = 0;
+  page.on('request', (request) => debts.test(request.url()) && asked++);
+  await page.goto(`/alumnos/${debtor.id}`);
+  const pane = paneOf(page);
+  await owedLink(page).click();
+  await expect(pane.locator('details').getByRole('listitem')).toHaveCount(
+    rows.length,
+  );
+  expect(asked).toBe(1);
+  await pane.getByRole('button', { name: 'Cobrar deuda' }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('listitem')).toHaveCount(rows.length);
+  expect(asked).toBe(2);
+  await sheet.getByRole('button', { name: 'Registrar cobro' }).click();
+  await expect(
+    page.getByText(
+      `Cobraste ${moneyText(debtor.debtAmount)} a ${fullName(debtor)}.`,
+    ),
+  ).toBeVisible();
+  await expect(sheet).toBeHidden();
+  await expect(owedLink(page)).toHaveCount(0);
+  expect(asked).toBe(2);
+
+  const history = await read(page, 'students.history', {
+    studentId: debtor.id,
+    month: thisMonth(),
+  });
+  const payment = history.find(
+    (entry: { type: string; date: string; value: string }) =>
+      entry.type === 'payment' &&
+      isoDay(new Date(entry.date)) === isoDay() &&
+      entry.value === debtor.debtAmount,
+  );
+  await post(page, 'payments.undo', { id: payment.id });
+});
+
+test('the menu has no cobro, "Editar" opens twice, and a cobro during a fade stays', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const { id, name, lastName } = await makeStudent(page);
+  await page.goto(`/alumnos/${id}`);
+  const pane = paneOf(page);
+  const menu = pane.getByRole('button', { name: /^Acciones de / });
+  await menu.click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Registrar cobro' }),
+  ).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Editar' }).click();
+  const sheet = page.getByRole('dialog');
+  const renamed = `${lastName}B`;
+  await sheet.getByLabel('Apellido').fill(renamed);
+  await sheet.getByRole('button', { name: 'Guardar alumno' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(pane.getByRole('heading', { level: 1 })).toHaveText(
+    fullName({ name, lastName: renamed }),
+  );
+
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Editar' }).click();
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Eliminar' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await pane.getByRole('button', { name: 'Registrar cobro' }).click();
+  await expect(sheet).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(sheet).toBeVisible();
+});
+
+test('"Eliminar" goes to the list and does not ask for the deleted student again', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const { id, label } = await makeStudent(page);
+  await page.goto('/alumnos');
+  await page.getByRole('link', { name: label, exact: true }).click();
+  await expect(page).toHaveURL(`/alumnos/${id}`);
+  await paneOf(page)
+    .getByRole('button', { name: /^Acciones de / })
+    .click();
+  await page.getByRole('menuitem', { name: 'Eliminar' }).click();
+  let asked = 0;
+  page.on('request', (request) => single.test(request.url()) && asked++);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(listCall, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Eliminar alumno' })
+    .click();
+  await expect(page).toHaveURL(/\/alumnos$/);
+  await expect(
+    page.getByRole('link', { name: label, exact: true }),
+  ).toHaveCount(0);
+  release();
+  await expect(
+    page.getByText(`${label} ya no está entre los alumnos activos.`),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Agregar alumno' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(asked).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.goBack();
+  await expect(page).not.toHaveURL(`/alumnos/${id}`);
+});
+
+test('a failed load of the next classes shows its own error and retries', async ({
+  page,
+}) => {
+  const debtor = await debtorWithComing(page);
+  const rows = await nextOf(page, debtor.id);
+  await page.route(nextCall, (route) => route.abort());
+  await page.goto(`/alumnos/${debtor.id}`);
+  const region = nextRegion(page);
+  await expect(region.getByRole('alert')).toBeVisible();
+  await expect(paneOf(page).getByText(money(debtor.debtAmount))).toBeVisible();
+  await page.unroute(nextCall);
+  await region.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(region.getByRole('listitem')).toHaveCount(rows.length);
+  await expect(region.getByRole('alert')).toHaveCount(0);
+});
+
+test('"Ir al historial" moves the focus there on a phone and is hidden on a desktop', async ({
+  page,
+}) => {
+  const debtor = await debtorWithComing(page);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.goto(`/alumnos/${debtor.id}`);
+  const link = nextRegion(page).getByRole('link', { name: 'Ir al historial' });
+  const history = page.locator('#historial');
+  await expect(
+    history.getByRole('button', { name: 'Mes anterior' }),
+  ).toBeVisible();
+  await history.evaluate((element) => {
+    element.style.minHeight = '3000px';
+  });
+  await link.click();
+  await expect(history).toBeFocused();
+  expect(new URL(page.url()).hash).toBe('');
+  const bar = (await paneOf(page)
+    .getByRole('button', { name: 'Agregar clase' })
+    .locator('..')
+    .boundingBox())!;
+  const first = (await history.getByRole('button').first().boundingBox())!;
+  expect(first.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(first.y).toBeLessThan(bar.y + bar.height + 60);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(link).toBeHidden();
+});

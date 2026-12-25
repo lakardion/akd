@@ -7,11 +7,15 @@ import { useState } from 'react';
 import { z } from 'zod';
 import { AddClass } from '../../components/add-class.tsx';
 import { IconButton } from '../../components/button.tsx';
-import { ChargeSheet, owes } from '../../components/charge-sheet.tsx';
+import {
+  ChargeSheet,
+  OwedClasses,
+  owes,
+} from '../../components/charge-sheet.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
 import { PageHeader } from '../../components/page-header.tsx';
-import { PersonPage } from '../../components/person-page.tsx';
+import { NextClasses, PersonPage } from '../../components/person-page.tsx';
 import {
   Bone,
   ErrorState,
@@ -19,7 +23,13 @@ import {
   Skeleton,
 } from '../../components/states.tsx';
 import { ButtonLink } from '../../components/button-link.tsx';
-import type { Student as StudentRow } from '../../components/student-actions.tsx';
+import {
+  DeleteStudent,
+  StudentMenu,
+  StudentSheet,
+  type Student as StudentRow,
+  type StudentDialog,
+} from '../../components/student-actions.tsx';
 import { DebtMark, Hours, Money } from '../../components/values.tsx';
 import { Spinner } from '../../components/spinner.tsx';
 import { Button } from '../../components/ui/button.tsx';
@@ -32,7 +42,7 @@ import {
   thisMonth,
 } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
-import { errorText, isRefusal, trpc } from '../../trpc.ts';
+import { errorText, isRefusal, queryClient, trpc } from '../../trpc.ts';
 
 type HistoryEntry =
   inferRouterOutputs<AppRouter>['students']['history'][number];
@@ -150,6 +160,43 @@ function Account({ student }: { student: StudentRow }) {
   );
 }
 
+/** The owed classes, loaded when the list opens. */
+function OwedList({ studentId, isOff }: { studentId: string; isOff: boolean }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const debts = useQuery(
+    trpc.students.debts.queryOptions(
+      { studentId },
+      /** The save of the sheet would refresh the list that the sheet still shows. */
+      { gcTime: 0, enabled: isOpen && !isOff },
+    ),
+  );
+  return (
+    <details
+      className="-mx-4 border-t px-4 open:pb-3 lg:-mx-6 lg:px-6"
+      onToggle={(event) => setIsOpen(event.currentTarget.open)}
+    >
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold underline-offset-4 hover:underline lg:min-h-10 lg:py-2.5">
+        Ver clases adeudadas
+      </summary>
+      {debts.isError && (
+        <ErrorState
+          onRetry={() => void debts.refetch()}
+          isRetrying={debts.isFetching}
+        >
+          {errorText(debts.error)}
+        </ErrorState>
+      )}
+      {debts.isPending && !debts.isError && (
+        <Skeleton className="flex flex-col gap-3 pb-3">
+          <Bone className="w-2/3" />
+          <Bone className="w-1/2" />
+        </Skeleton>
+      )}
+      {debts.data && <OwedClasses rows={debts.data} />}
+    </details>
+  );
+}
+
 function Missing() {
   return (
     <div className="flex w-full max-w-2xl flex-col items-start gap-3 p-4">
@@ -167,13 +214,22 @@ function Missing() {
  * which a cobro keeps from its first render.
  */
 function Student({ id }: { id: string }) {
-  const [isCharging, setIsCharging] = useState(false);
+  const [open, setOpen] = useState<StudentDialog>();
+  const navigate = Route.useNavigate();
+  const close = (type: StudentDialog) => () =>
+    setOpen((now) => (now === type ? undefined : now));
   const {
     data: student,
     error,
     isRefetching,
     refetch,
-  } = useQuery(trpc.students.single.queryOptions({ id }, { gcTime: 0 }));
+  } = useQuery(
+    trpc.students.single.queryOptions(
+      { id },
+      /** The refresh after a delete would ask for a student who is gone. */
+      { gcTime: 0, enabled: open !== 'delete' },
+    ),
+  );
   if (!student && isRefusal(error)) return <Missing />;
   if (!student)
     return (
@@ -198,10 +254,16 @@ function Student({ id }: { id: string }) {
           )
         }
         details={
-          error && (
+          error ? (
             <ErrorState onRetry={() => void refetch()}>
               {errorText(error)}
             </ErrorState>
+          ) : (
+            <div aria-hidden className="flex flex-col gap-3 border-t py-4">
+              <Bone className="h-5 w-1/3" />
+              <Bone className="w-2/3" />
+              <Bone className="w-1/2" />
+            </div>
           )
         }
         history={
@@ -224,6 +286,7 @@ function Student({ id }: { id: string }) {
         to="/alumnos"
         title={fullName(student)}
         person={student}
+        menu={<StudentMenu isPage student={student} onOpen={setOpen} />}
         about={
           (!student.isActive || studies) && (
             <>
@@ -248,7 +311,7 @@ function Student({ id }: { id: string }) {
         }
         actions={
           <>
-            <Button onClick={() => setIsCharging(true)}>
+            <Button onClick={() => setOpen('charge')}>
               {owes(student) ? 'Cobrar deuda' : 'Registrar cobro'}
             </Button>
             <AddClass
@@ -262,10 +325,32 @@ function Student({ id }: { id: string }) {
             />
           </>
         }
+        details={
+          <>
+            {owes(student) && (
+              <OwedList studentId={student.id} isOff={open === 'charge'} />
+            )}
+            <NextClasses studentId={student.id} />
+          </>
+        }
         history={<History student={student} />}
       />
-      {isCharging && (
-        <ChargeSheet student={student} onClose={() => setIsCharging(false)} />
+      {open === 'charge' && (
+        <ChargeSheet student={student} onClose={close('charge')} />
+      )}
+      {open === 'edit' && (
+        <StudentSheet student={student} onClose={close('edit')} />
+      )}
+      {open === 'delete' && (
+        <DeleteStudent
+          student={student}
+          onClose={close('delete')}
+          onDeleted={() => {
+            /** The list is not active here, so it would open with the deleted student from its cache. */
+            queryClient.removeQueries(trpc.students.list.queryFilter());
+            void navigate({ to: '/alumnos', replace: true });
+          }}
+        />
       )}
     </>
   );
