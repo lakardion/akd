@@ -117,3 +117,36 @@ export const answer = (
     };
     await route.fulfill({ response, json: body });
   });
+
+type Student = {
+  debtHours: string;
+  debtAmount: string;
+  name?: string;
+  lastName?: string;
+};
+
+/** A row of `list` or `range`, with the dates still to be told to `answer`. */
+export const makeRow = (
+  date: Date,
+  hoursValue: string,
+  students: Student[],
+  locked = false,
+  teacher = { name: 'Clara', lastName: 'Benavídez' },
+) => ({
+  id: crypto.randomUUID(),
+  date: date.toISOString(),
+  hours: hoursValue,
+  teacherId: crypto.randomUUID(),
+  teacherName: teacher.name,
+  teacherLastName: teacher.lastName,
+  locked,
+  students: students.map((s, i) => ({
+    id: crypto.randomUUID(),
+    name: 'Karen',
+    lastName: `Olmedo${i}`,
+    ...s,
+  })),
+});
+
+export const noDebt = { debtHours: '0.00', debtAmount: '0.00' };
+export const debt = { debtHours: '2.00', debtAmount: '475000.00' };

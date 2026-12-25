@@ -12,7 +12,10 @@ import {
   answer,
   makeClass,
   makeStudent,
+  debt,
+  makeRow,
   makeTeacher,
+  noDebt,
   post,
   read,
   type Person,
@@ -39,33 +42,6 @@ const listOf = (page: Page) =>
   page.getByRole('region', { name: 'Lista de clases' });
 const listCall = /classSessions\.list/;
 const failedText = 'Algo salió mal. Probá de nuevo.';
-
-type Student = { debtHours: string; debtAmount: string };
-
-const makeRow = (
-  date: Date,
-  hoursValue: string,
-  students: Student[],
-  locked = false,
-  teacher = { name: 'Clara', lastName: 'Benavídez' },
-) => ({
-  id: crypto.randomUUID(),
-  date: date.toISOString(),
-  hours: hoursValue,
-  teacherId: crypto.randomUUID(),
-  teacherName: teacher.name,
-  teacherLastName: teacher.lastName,
-  locked,
-  students: students.map((s, i) => ({
-    id: crypto.randomUUID(),
-    name: 'Karen',
-    lastName: `Olmedo${i}`,
-    ...s,
-  })),
-});
-
-const noDebt = { debtHours: '0.00', debtAmount: '0.00' };
-const debt = { debtHours: '2.00', debtAmount: '475000.00' };
 
 /** Two classes on one day, one with a debt and one with no students, then a paid one and one not paid. */
 const fourRows = [

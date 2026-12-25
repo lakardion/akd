@@ -17,8 +17,13 @@ import {
 } from '../components/class-list.tsx';
 import { PageHeader } from '../components/page-header.tsx';
 import { ListSkeleton } from '../components/person-list.tsx';
+import { Schedule, useIsWide } from '../components/schedule.tsx';
 import { EmptyState, ErrorState, ErrorText } from '../components/states.tsx';
 import { Button } from '../components/ui/button.tsx';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from '../components/ui/segmented-control.tsx';
 import { toast } from '../components/ui/toast.tsx';
 import type { ClassFormSource } from '../components/use-class-form.ts';
 import { classesText } from '../format.ts';
@@ -27,9 +32,11 @@ import { errorText, queryClient, trpc } from '../trpc.ts';
 const side = 'px-4 lg:px-6';
 
 function Classes() {
-  const { clase, profesor, alumno, pago } = Route.useSearch();
+  const { clase, profesor, alumno, pago, vista } = Route.useSearch();
   const navigate = Route.useNavigate();
   const router = useRouter();
+  const isWide = useIsWide();
+  const isSchedule = isWide && vista === 'horario';
   const list = useInfiniteQuery(
     trpc.classSessions.list.infiniteQueryOptions(
       {
@@ -40,6 +47,7 @@ function Classes() {
       {
         getNextPageParam: (page) => page.nextCursor,
         placeholderData: keepPreviousData,
+        enabled: !isSchedule,
       },
     ),
   );
@@ -94,100 +102,137 @@ function Classes() {
     <section className="flex w-full flex-col pb-4">
       <div className={`${side} py-4`}>
         <PageHeader title="Clases">
-          <AddClass />
+          {/** One box in both views, so that the switch keeps the focus. */}
+          <div className="contents lg:flex lg:grow lg:flex-wrap lg:items-center lg:gap-x-4 lg:gap-y-3">
+            {isWide && (
+              <SegmentedControl
+                aria-label="Vista"
+                value={isSchedule ? 'horario' : 'lista'}
+                onValueChange={(next) =>
+                  next &&
+                  void navigate({
+                    search: (old) => ({
+                      ...old,
+                      vista: next === 'horario' ? 'horario' : undefined,
+                    }),
+                    resetScroll: false,
+                  })
+                }
+              >
+                <SegmentedControlItem value="horario">
+                  Horario
+                </SegmentedControlItem>
+                <SegmentedControlItem value="lista">Lista</SegmentedControlItem>
+              </SegmentedControl>
+            )}
+            <div className="contents lg:ml-auto lg:flex lg:flex-wrap lg:items-center lg:gap-4">
+              <AddClass />
+            </div>
+          </div>
         </PageHeader>
       </div>
-      <div className={`${side} pb-4`}>
-        <ClassFilters
-          value={{ profesor, alumno, pago }}
-          onChange={(change) => void setFilters(change)}
-        />
-      </div>
+      {!isSchedule && (
+        <div className={`${side} pb-4`}>
+          <ClassFilters
+            value={{ profesor, alumno, pago }}
+            onChange={(change) => void setFilters(change)}
+          />
+        </div>
+      )}
       <section
         ref={listRef}
         tabIndex={-1}
-        aria-label="Lista de clases"
-        className={cn('outline-none', list.isPlaceholderData && 'opacity-60')}
+        aria-label={isSchedule ? 'Horario' : 'Lista de clases'}
+        className={cn(
+          'outline-none',
+          !isSchedule && list.isPlaceholderData && 'opacity-60',
+        )}
       >
-        <p role="status" className="sr-only">
-          {classes &&
-            !list.isPlaceholderData &&
-            `${classesText(classes.length)} en la lista`}
-        </p>
-        {list.error && !list.isFetchNextPageError && (
-          <div className={side}>
-            <ErrorState
-              onRetry={() => {
-                focusList();
-                void list.refetch();
-              }}
-              isRetrying={list.isFetching}
-            >
-              {errorText(list.error)}
-            </ErrorState>
-          </div>
-        )}
-        {list.isPending && <ListSkeleton />}
-        {classes?.length === 0 && (
-          <div className={side}>
-            {/** The button stays until its click ends, because the press itself can drop the student filter. */}
-            {hasFilter || list.isPlaceholderData ? (
-              <EmptyState
-                action={
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      focusList();
-                      void setFilters({
-                        profesor: undefined,
-                        alumno: undefined,
-                        pago: undefined,
-                      });
-                    }}
-                  >
-                    Limpiar filtros
-                  </Button>
-                }
-              >
-                Ninguna clase coincide con los filtros.
-              </EmptyState>
-            ) : (
-              <EmptyState action={<AddClass />}>
-                Todavía no hay clases.
-              </EmptyState>
-            )}
-          </div>
-        )}
-        {classes && classes.length > 0 && (
-          <ClassTable
-            rows={classes}
-            onOpen={(type, row) => void openAction(type, row)}
-          />
-        )}
-        {list.hasNextPage && (
-          <div className="flex flex-wrap items-center justify-center gap-4 px-4 pt-4">
-            <Button
-              variant="outline"
-              disabled={list.isFetching}
-              focusableWhenDisabled
-              className="aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:bg-muted aria-disabled:text-muted-foreground"
-              onClick={() => void loadMore()}
-            >
-              {list.isFetchingNextPage ? 'Cargando…' : 'Cargar más'}
-            </Button>
-            {list.isFetchNextPageError && !list.isFetching && (
-              <ErrorText>{errorText(list.error)}</ErrorText>
-            )}
-          </div>
-        )}
-        {!list.hasNextPage &&
-          !list.isPlaceholderData &&
-          classes &&
-          classes.length > 0 && (
-            <p className="px-4 pt-4 text-center text-muted-foreground">
-              No hay más clases.
+        {isSchedule ? (
+          <Schedule />
+        ) : (
+          <>
+            <p role="status" className="sr-only">
+              {classes &&
+                !list.isPlaceholderData &&
+                `${classesText(classes.length)} en la lista`}
             </p>
-          )}
+            {list.error && !list.isFetchNextPageError && (
+              <div className={side}>
+                <ErrorState
+                  onRetry={() => {
+                    focusList();
+                    void list.refetch();
+                  }}
+                  isRetrying={list.isFetching}
+                >
+                  {errorText(list.error)}
+                </ErrorState>
+              </div>
+            )}
+            {list.isPending && <ListSkeleton />}
+            {classes?.length === 0 && (
+              <div className={side}>
+                {/** The button stays until its click ends, because the press itself can drop the student filter. */}
+                {hasFilter || list.isPlaceholderData ? (
+                  <EmptyState
+                    action={
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          focusList();
+                          void setFilters({
+                            profesor: undefined,
+                            alumno: undefined,
+                            pago: undefined,
+                          });
+                        }}
+                      >
+                        Limpiar filtros
+                      </Button>
+                    }
+                  >
+                    Ninguna clase coincide con los filtros.
+                  </EmptyState>
+                ) : (
+                  <EmptyState action={<AddClass />}>
+                    Todavía no hay clases.
+                  </EmptyState>
+                )}
+              </div>
+            )}
+            {classes && classes.length > 0 && (
+              <ClassTable
+                rows={classes}
+                onOpen={(type, row) => void openAction(type, row)}
+              />
+            )}
+            {list.hasNextPage && (
+              <div className="flex flex-wrap items-center justify-center gap-4 px-4 pt-4">
+                <Button
+                  variant="outline"
+                  disabled={list.isFetching}
+                  focusableWhenDisabled
+                  className="aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:bg-muted aria-disabled:text-muted-foreground"
+                  onClick={() => void loadMore()}
+                >
+                  {list.isFetchingNextPage ? 'Cargando…' : 'Cargar más'}
+                </Button>
+                {list.isFetchNextPageError && !list.isFetching && (
+                  <ErrorText>{errorText(list.error)}</ErrorText>
+                )}
+              </div>
+            )}
+            {!list.hasNextPage &&
+              !list.isPlaceholderData &&
+              classes &&
+              classes.length > 0 && (
+                <p className="px-4 pt-4 text-center text-muted-foreground">
+                  No hay más clases.
+                </p>
+              )}
+          </>
+        )}
       </section>
       {open?.type === 'delete' ? (
         <DeleteClass
@@ -232,6 +277,7 @@ export const Route = createFileRoute('/clases')({
     profesor: z.uuid().optional().catch(undefined),
     alumno: z.uuid().optional().catch(undefined),
     pago: z.enum(['pagada', 'impaga']).optional().catch(undefined),
+    vista: z.enum(['horario', 'lista']).optional().catch(undefined),
   }),
   component: Classes,
 });
