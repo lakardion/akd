@@ -88,29 +88,9 @@ test('the amount owed starts from 0, adds the classes and skips paid ones', asyn
   assert.equal(await owed(id), '1500.00');
 });
 
-test('allSearch pages the teachers by last name', async () => {
-  const lastNames = Array.from(
-    { length: 16 },
-    (_, i) => `Pgt${String(i).padStart(2, '0')}`,
-  );
-  for (const lastName of lastNames) await addTeacher('T', lastName);
-  const first = await api.teachers.allSearch({ query: 'Pgt' });
-  const second = await api.teachers.allSearch({ query: 'Pgt', cursor: 2 });
-  const names = [...first.teachers, ...second.teachers].map((t) => t.lastName);
-  assert.deepEqual(names, lastNames);
-  assert.equal(first.teachers.length, 15);
-  assert.equal(first.nextCursor, 2);
-  assert.equal(second.nextCursor, null);
-});
-
 test('search ignores case and looks in both names', async () => {
   const id = await addTeacher('Juan', 'Sear');
   for (const query of ['juan', 'SEAR']) {
-    const found = await api.teachers.allSearch({ query });
-    assert.deepEqual(
-      found.teachers.map((t) => t.id),
-      [id],
-    );
     const picked = await api.teachers.search({ query });
     assert.deepEqual(
       picked.map((t) => t.id),
@@ -135,8 +115,8 @@ test('an inactive teacher is listed but not offered or counted', async () => {
   const id = await addTeacher('Off', 'Inact');
   const before = await api.teachers.count();
   await api.teachers.active({ id, isActive: false });
-  const listed = await api.teachers.allSearch({ query: 'Inact' });
-  assert.equal(listed.teachers[0]!.isActive, false);
+  const listed = (await api.teachers.list()).find((t) => t.id === id);
+  assert.equal(listed!.isActive, false);
   assert.deepEqual(await api.teachers.search({ query: 'Inact' }), []);
   assert.equal(await api.teachers.count(), before - 1);
   await api.teachers.active({ id, isActive: true });

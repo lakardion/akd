@@ -49,14 +49,17 @@ export const refuse = (page: Page, procedure: RegExp, message: string) =>
     }),
   );
 
-/** A student with no payment and no class, with a name that no other has. */
-export async function makeStudent(page: Page) {
+/** A person with no payment and no class, with a name that no other has. */
+async function makePerson(page: Page, procedure: string) {
   const suffix = Math.random().toString(36).slice(2, 8);
-  const student = { name: 'Prueba', lastName: `Zeta${suffix}` };
-  const response = await post(page, 'students.create', student);
+  const person = { name: 'Prueba', lastName: `Zeta${suffix}` };
+  const response = await post(page, procedure, person);
   const { id } = (await response.json()).result.data.json;
-  return { id: id as string, ...student, label: fullName(student) };
+  return { id: id as string, ...person, label: fullName(person) };
 }
+
+export const makeStudent = (page: Page) => makePerson(page, 'students.create');
+export const makeTeacher = (page: Page) => makePerson(page, 'teachers.create');
 
 /** Replaces the answer of one procedure. `dates` are the paths of the values that are dates. The call can travel in a batch, so only its own answer changes. */
 export const answer = (

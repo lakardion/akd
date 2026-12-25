@@ -119,10 +119,7 @@ function History({ teacherId }: { teacherId: string }) {
   );
 }
 
-/**
- * With `gcTime` 0 the edit form of the list, which reads the same query, never
- * opens with old values.
- */
+/** With `gcTime` 0 the page never starts from the values of an older visit. */
 function Teacher({ id }: { id: string }) {
   const { data: teacher, error } = useQuery(
     trpc.teachers.single.queryOptions({ id }, { gcTime: 0 }),
