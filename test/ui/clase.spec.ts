@@ -20,7 +20,13 @@ import {
 
 /** A computer outside Argentina must still see and save the hour of Argentina. */
 test.use({ timezoneId: 'Asia/Tokyo' });
-failOnPageFailures();
+let isRefusing = false;
+test.beforeEach(() => {
+  isRefusing = false;
+});
+failOnPageFailures(
+  (response) => isRefusing && /classSessions\.detail/.test(response.url()),
+);
 
 const classesOf = async (page: Page, teacherId: string) =>
   (await read(page, 'classSessions.list', { teacherId })).classSessions;
@@ -55,8 +61,13 @@ const studentPrices = async (page: Page) =>
     rate: string;
   }[];
 
-/** Makes a class of 2 h in 2099, with its own teacher price. */
-async function makeClass(page: Page, teacher: Person, student: Person) {
+/** Makes a class of 2 h, by default in 2099, with its own teacher price. */
+async function makeClass(
+  page: Page,
+  teacher: Person,
+  student: Person,
+  date = instant('2099-03-05', '21:30'),
+) {
   const description = `Precio ${teacher.lastName}`;
   const { result } = await (
     await post(page, 'rates.createHourRate', {
@@ -66,7 +77,6 @@ async function makeClass(page: Page, teacher: Person, student: Person) {
     })
   ).json();
   const teacherRateId: string = result.data.json.id;
-  const date = instant('2099-03-05', '21:30');
   await post(
     page,
     'classSessions.create',
@@ -82,11 +92,18 @@ async function makeClass(page: Page, teacher: Person, student: Person) {
   return { date, description, teacherRateId };
 }
 
-const editButton = (page: Page, teacher: Person) =>
-  page
+/** Opens the detail from the row. The list shows the zone of the browser, so the row is found by the teacher. */
+const openDetail = async (page: Page, teacher: Person) => {
+  await page.goto('/clases');
+  await page
     .getByRole('listitem')
     .filter({ hasText: fullName(teacher) })
-    .getByRole('button', { name: /^Editar la clase/ });
+    .getByRole('link')
+    .click();
+  return page.getByRole('dialog', { name: 'Clase', exact: true });
+};
+const detailAt = (page: Page, id: string) =>
+  page.goto(`/clases?clase=${id}`).then(() => page.getByRole('dialog'));
 
 const openSheet = async (page: Page) => {
   await page.goto('/clases');
@@ -305,9 +322,10 @@ test('an edit gives hours back and keeps an inactive price', async ({
   );
   await post(page, 'rates.deleteHourRate', { id: teacherRateId });
 
-  await page.goto('/clases');
-  await editButton(page, teacher).click();
-  const dialog = page.getByRole('dialog');
+  const detail = await openDetail(page, teacher);
+  await expect(detail).toContainText(`Por dar, ${hoursText('2')}`);
+  await detail.getByRole('button', { name: 'Editar' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Editar clase' });
   await expect(
     dialog.getByRole('heading', { name: 'Editar clase' }),
   ).toBeVisible();
@@ -347,6 +365,7 @@ test('an edit gives hours back and keeps an inactive price', async ({
       `Guardaste la clase de ${teacher.label}, ${day(date)}, ${times(date, '0.5')}.`,
     ),
   ).toBeVisible();
+  await expect(detail).toContainText(times(date, '0.5'));
 
   const [{ id }] = await classesOf(page, teacher.id);
   const saved = await read(page, 'classSessions.detail', { id });
@@ -439,7 +458,7 @@ test('a new class with two debts has amounts that equal what the API saves, and 
   expect(pay).toBe(`Pago al profesor ${money(unpaid.total)}`);
 });
 
-test('a failed load of the class shows a toast and no sheet, and the next press opens it', async ({
+test('a failed load of the class shows its error in the sheet, and "Reintentar" loads it', async ({
   page,
 }) => {
   const student = await makeStudent(page);
@@ -449,19 +468,143 @@ test('a failed load of the class shows a toast and no sheet, and the next press 
   await page.route(/classSessions\.detail/, (route) =>
     isDown ? route.abort() : route.continue(),
   );
-  await page.goto('/clases');
-  await editButton(page, teacher).click();
+  const detail = await openDetail(page, teacher);
   await expect(
-    page
-      .getByRole('region', { name: 'Avisos' })
-      .getByText('Algo salió mal. Probá de nuevo.'),
+    detail.getByText('Algo salió mal. Probá de nuevo.'),
   ).toBeVisible();
-  await expect(page.getByRole('dialog')).toBeHidden();
   isDown = false;
-  await editButton(page, teacher).click();
+  await detail.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(detail).toContainText(teacher.label);
+  await expect(detail.getByRole('alert')).toBeHidden();
+});
+
+test('a paid class shows its payment, and only "Duplicar" is on', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher, student);
+  const [{ id }] = await classesOf(page, teacher.id);
+  await post(
+    page,
+    'teacherPayments.create',
+    {
+      teacherId: teacher.id,
+      classSessionIds: [id],
+      date: new Date().toISOString(),
+      paymentMethod: 'CASH',
+    },
+    ['date'],
+  );
+  const detail = await detailAt(page, id);
+  await expect(detail).toContainText(`Pagada el ${day(new Date())}`);
+  await expect(detail).toContainText(money(1000));
+  await expect(detail.getByRole('button', { name: 'Editar' })).toBeDisabled();
   await expect(
-    page.getByRole('dialog').getByRole('heading', { name: 'Editar clase' }),
-  ).toBeVisible();
+    detail.getByRole('button', { name: 'Editar' }),
+  ).toHaveAccessibleDescription(
+    'No se puede editar: está pagada al profesor. Primero deshacé el pago.',
+  );
+  await expect(detail.getByRole('button', { name: 'Duplicar' })).toBeEnabled();
+});
+
+test('"Duplicar" opens a copy one week later, and saves a second class', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  const { teacherRateId } = await makeClass(page, teacher, student);
+  await post(page, 'rates.deleteHourRate', { id: teacherRateId });
+  const detail = await openDetail(page, teacher);
+  const next = instant('2099-03-12', '21:30');
+  await expect(detail).toContainText(
+    `Duplicar abre una copia para el ${day(next)}.`,
+  );
+  await detail.getByRole('button', { name: 'Duplicar' }).click();
+
+  const sheet = page.getByRole('dialog', { name: 'Duplicar clase' });
+  await expect(sheet.getByRole('textbox', { name: 'Fecha' })).toHaveValue(
+    '12/03/2099',
+  );
+  const price = sheet.getByRole('combobox', {
+    name: 'Precio del profesor por hora',
+  });
+  await expect(price).toHaveValue('');
+  let created = 0;
+  page.on('request', (r) => /classSessions\.create/.test(r.url()) && created++);
+  await saveButton(sheet).click();
+  await expect(sheet.getByText('Elegí un precio.')).toBeVisible();
+  expect(created).toBe(0);
+  await price.selectOption({ index: 1 });
+  await sheet
+    .getByRole('textbox', { name: `Precio por hora de ${student.label}` })
+    .fill('1000');
+  await saveButton(sheet).click();
+  await expect(sheet).toBeHidden();
+  expect(
+    (await classesOf(page, teacher.id)).map(
+      (row: { date: string }) => row.date,
+    ),
+  ).toEqual([next.toISOString(), instant('2099-03-05', '21:30').toISOString()]);
+});
+
+test('the state of a class, and a failed refresh turns "Editar" and "Duplicar" off', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher, student, new Date(Date.now() - 30 * 60_000));
+  const [running] = await classesOf(page, teacher.id);
+  const detail = await detailAt(page, running.id);
+  await expect(detail).toContainText(`En curso, ${hoursText('2')}`);
+
+  const other = await makeTeacher(page);
+  await makeClass(page, other, student, instant('2020-01-06', '10:00'));
+  const [{ id }] = await classesOf(page, other.id);
+  const old = await detailAt(page, id);
+  await expect(old).toContainText(`Dada, ${hoursText('2')}`);
+  await page.route(/classSessions\.detail/, (route) => route.abort());
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('visibilitychange')),
+  );
+  await expect(old.getByText('Algo salió mal. Probá de nuevo.')).toBeVisible();
+  await expect(old).toContainText(other.label);
+  await expect(old.getByRole('button', { name: 'Editar' })).toBeDisabled();
+  await expect(old.getByRole('button', { name: 'Duplicar' })).toBeDisabled();
+});
+
+test('a bad or an unknown class in the address', async ({ page }) => {
+  await page.goto('/clases?clase=nada');
+  await expect(page.getByRole('heading', { name: 'Clases' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  isRefusing = true;
+  const detail = await detailAt(page, crypto.randomUUID());
+  await expect(detail).toContainText('La clase no existe.');
+  await expect(detail.getByRole('button', { name: 'Reintentar' })).toHaveCount(
+    0,
+  );
+});
+
+test('a press on another area during the fade stays there', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher, student);
+  const detail = await openDetail(page, teacher);
+  await expect(detail).toContainText(teacher.label);
+  /** One step, so that the click comes while the sheet fades out. */
+  await page.evaluate(() => {
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+    document.querySelector<HTMLElement>('a[href="/alumnos"]')!.click();
+  });
+  await expect(page).toHaveURL(/\/alumnos$/);
+  /** The fade takes 200 ms, and a late navigation would come after it. */
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/alumnos$/);
 });
 
 test('a failed price list can be asked again, for the teacher and for the students', async ({
@@ -559,6 +702,23 @@ for (const colorScheme of themes)
       await expect(
         sheet.locator('p', { hasText: 'Pago al profesor' }),
       ).toContainText('$');
+      await expectAccessible(page, '[role=dialog]');
+      await expectNoSidewaysScroll(page);
+    }
+  });
+
+for (const colorScheme of themes)
+  test(`the detail with a debt passes axe and fits 320 px, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    const student = await makeStudent(page);
+    const teacher = await makeTeacher(page);
+    await makeClass(page, teacher, student);
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      const detail = await openDetail(page, teacher);
+      await expect(detail.getByText(/^Debe\s*\$/).first()).toBeVisible();
       await expectAccessible(page, '[role=dialog]');
       await expectNoSidewaysScroll(page);
     }

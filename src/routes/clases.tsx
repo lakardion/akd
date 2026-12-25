@@ -1,19 +1,18 @@
 import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router';
 import { format } from 'date-fns';
-import { Lock, Pencil, Trash2 } from 'lucide-react';
+import { Lock, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { z } from 'zod';
 import { AddClass } from '../components/add-class.tsx';
 import { IconButton, PillButton } from '../components/button.tsx';
-import { ClassSheet } from '../components/class-sheet.tsx';
+import { ClassDetail } from '../components/class-detail.tsx';
 import { ConfirmForm } from '../components/confirm-form.tsx';
 import { ValidationError } from '../components/form/validation-error.tsx';
 import { Modal } from '../components/modal.tsx';
 import { PageHeader } from '../components/page-header.tsx';
 import { Spinner } from '../components/spinner.tsx';
-import { toast } from '../components/ui/toast.tsx';
-import type { ClassFormSource } from '../components/use-class-form.ts';
-import { errorText, queryClient, trpc } from '../trpc.ts';
+import { errorText, trpc } from '../trpc.ts';
 
 function DeleteClass({ id, onClose }: { id: string; onClose: () => void }) {
   const remove = useMutation(trpc.classSessions.delete.mutationOptions());
@@ -28,10 +27,11 @@ function DeleteClass({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
-type Dialog = ClassFormSource | { type: 'delete'; id: string };
-
 function Classes() {
-  const [dialog, setDialog] = useState<Dialog>();
+  const [deleting, setDeleting] = useState<string>();
+  const { clase } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const router = useRouter();
   const list = useInfiniteQuery(
     trpc.classSessions.all.infiniteQueryOptions(
       {},
@@ -39,23 +39,7 @@ function Classes() {
     ),
   );
   const classes = list.data?.pages.flatMap((page) => page.classSessions);
-  /** A dialog that fades out never clears the next one. */
-  const close = () => setDialog((now) => (now === dialog ? undefined : now));
-  /**
-   * The class is read before the sheet opens, so the sheet does not read this
-   * query, which its own save changes. A slow answer does not replace a dialog
-   * that this page opened meanwhile.
-   */
-  const openEdit = async (id: string) => {
-    try {
-      const from = await queryClient.query(
-        trpc.classSessions.detail.queryOptions({ id }, { gcTime: 0 }),
-      );
-      setDialog((now) => now ?? { type: 'edit', from });
-    } catch (error) {
-      toast.error(errorText(error) ?? '', { duration: Infinity });
-    }
-  };
+  const close = () => setDeleting(undefined);
 
   return (
     <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
@@ -76,10 +60,18 @@ function Classes() {
                   <div
                     className={`flex flex-wrap items-center gap-x-2 ${date < new Date() ? 'opacity-60' : ''}`}
                   >
-                    <p>{start}</p>
-                    <p>
-                      {teacherLastName} {teacherName}
-                    </p>
+                    <Link
+                      to="/clases"
+                      search={{ clase: id }}
+                      replace
+                      resetScroll={false}
+                      className="flex flex-wrap items-center gap-x-2 underline-offset-4 hover:underline max-lg:min-h-11"
+                    >
+                      <span>{start}</span>
+                      <span>
+                        {teacherLastName} {teacherName}
+                      </span>
+                    </Link>
                     {locked && (
                       <p className="flex items-center gap-1 text-sm italic">
                         <Lock size={16} /> Pagada al profesor
@@ -88,16 +80,9 @@ function Classes() {
                   </div>
                   <div className="flex items-center gap-1">
                     <IconButton
-                      label={`Editar la clase del ${start}`}
-                      disabled={locked}
-                      onClick={() => void openEdit(id)}
-                    >
-                      <Pencil size={20} />
-                    </IconButton>
-                    <IconButton
                       label={`Eliminar la clase del ${start}`}
                       disabled={locked}
-                      onClick={() => setDialog({ type: 'delete', id })}
+                      onClick={() => setDeleting(id)}
                     >
                       <Trash2 size={20} />
                     </IconButton>
@@ -119,16 +104,32 @@ function Classes() {
           </PillButton>
         )}
       </div>
-      {dialog?.type === 'delete' && (
+      {deleting && (
         <Modal title="¿Eliminar clase?" onClose={close}>
-          <DeleteClass id={dialog.id} onClose={close} />
+          <DeleteClass id={deleting} onClose={close} />
         </Modal>
       )}
-      {dialog && dialog.type !== 'delete' && (
-        <ClassSheet source={dialog} onClose={close} />
+      {clase && (
+        <ClassDetail
+          key={clase}
+          id={clase}
+          onClose={() => {
+            /** A press elsewhere during the fade must not lead back here. */
+            const { pathname, search } = router.latestLocation;
+            if (pathname === '/clases' && search.clase === clase)
+              void navigate({
+                search: (old) => ({ ...old, clase: undefined }),
+                replace: true,
+                resetScroll: false,
+              });
+          }}
+        />
       )}
     </section>
   );
 }
 
-export const Route = createFileRoute('/clases')({ component: Classes });
+export const Route = createFileRoute('/clases')({
+  validateSearch: z.object({ clase: z.uuid().optional().catch(undefined) }),
+  component: Classes,
+});

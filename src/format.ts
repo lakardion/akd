@@ -101,6 +101,10 @@ export const fullName = (person: { name: string; lastName: string }) =>
 export const classesText = (count: number) =>
   count === 1 ? '1 clase' : `${count} clases`;
 
+/** `1 alumno` or `3 alumnos`. */
+export const studentsText = (count: number) =>
+  count === 1 ? '1 alumno' : `${count} alumnos`;
+
 /** How a payment was made. */
 export const methodLabels = { CASH: 'Efectivo', TRANSFER: 'Transferencia' };
 export type Method = keyof typeof methodLabels;

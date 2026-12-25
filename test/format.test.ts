@@ -107,4 +107,6 @@ inZones('a name has the last name first and matches with no accents', () => {
 inZones('classesText has a singular', () => {
   assert.equal(format.classesText(1), '1 clase');
   assert.equal(format.classesText(0), '0 clases');
+  assert.equal(format.studentsText(1), '1 alumno');
+  assert.equal(format.studentsText(3), '3 alumnos');
 });

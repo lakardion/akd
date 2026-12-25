@@ -22,8 +22,9 @@ export type ClassFormSource =
   | { type: 'new'; student?: Person; teacher?: Person }
   | { type: 'edit' | 'copy'; from: ClassDetail };
 
-/** The offset of Argentina is fixed, so a week is always this long. */
-const WEEK = 7 * 86_400_000;
+/** The date of a copy. The offset of Argentina is fixed, so a week is always this long. */
+export const copyDate = (date: Date) =>
+  new Date(date.getTime() + 7 * 86_400_000);
 
 const required = (text: string) => z.string().min(1, text);
 const person = z.object({
@@ -66,8 +67,7 @@ export function startValues(
       students: source.student ? [source.student] : [],
     };
   const { from } = source;
-  const date =
-    source.type === 'copy' ? new Date(from.date.getTime() + WEEK) : from.date;
+  const date = source.type === 'copy' ? copyDate(from.date) : from.date;
   return {
     day: isoDay(date),
     time: time(date),
