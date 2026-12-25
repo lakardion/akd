@@ -71,12 +71,22 @@ export const time = (date: Date) => {
   const p = parts(date);
   return `${p.hour}:${p.minute}`;
 };
+/** The end of a class, rounded to the minute. */
+const classEnd = (date: Date, length: Amount) =>
+  new Date(date.getTime() + Math.round(Number(length) * 60) * 60_000);
+
 /** `08:00 a 09:30`. The end is rounded to the minute. */
-export const times = (date: Date, length: Amount) => {
-  const end = new Date(
-    date.getTime() + Math.round(Number(length) * 60) * 60_000,
-  );
-  return `${time(date)}${nbsp}a${nbsp}${time(end)}`;
+export const times = (date: Date, length: Amount) =>
+  `${time(date)}${nbsp}a${nbsp}${time(classEnd(date, length))}`;
+
+/** Where a class is now: `Dada` after its end, `Por dar` before its start. */
+export const classState = (date: Date, length: Amount) => {
+  const now = new Date();
+  return classEnd(date, length) <= now
+    ? 'Dada'
+    : date > now
+      ? 'Por dar'
+      : 'En curso';
 };
 
 /** `diciembre`, with the year when it is not this year in Argentina. */

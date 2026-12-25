@@ -73,34 +73,6 @@ const classRows = (
     );
 
 export const classSessionsRouter = router({
-  /** An infinite query adds `direction` to the input, so it is not strict. */
-  all: procedure
-    .input(z.object({ cursor }))
-    .query(async ({ ctx, input: { cursor: page } }) => {
-      const { rows, nextCursor } = await readPage(
-        ctx.db
-          .selectFrom('class_session')
-          .innerJoin('teacher', 'teacher.id', 'class_session.teacher_id')
-          .select([
-            'class_session.id',
-            'class_session.date',
-            'class_session.hours',
-            'teacher.name as teacherName',
-            'teacher.last_name as teacherLastName',
-            'class_session.teacher_payment_id',
-          ])
-          .orderBy('class_session.date', 'desc')
-          .orderBy('class_session.id', 'desc'),
-        page,
-      );
-      return {
-        classSessions: rows.map((row) => {
-          const { teacher_payment_id, ...rest } = row;
-          return { ...rest, locked: teacher_payment_id !== null };
-        }),
-        nextCursor,
-      };
-    }),
   /** The classes that touch the time from `from` to `to`, by date. */
   range: procedure
     .input(z.strictObject({ from: z.date(), to: z.date(), ...filters }))

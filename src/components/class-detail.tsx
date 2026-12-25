@@ -3,6 +3,7 @@ import { CalendarPlus, Pencil, Trash2 } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { product } from '../amounts.ts';
 import {
+  classState,
   day,
   fullName,
   hoursText,
@@ -157,16 +158,6 @@ export function ClassDetail({
   );
   const count = data?.students.length ?? 0;
   const debts = data?.students.filter((s) => Number(s.debtHours) > 0) ?? [];
-  const now = new Date();
-  const state =
-    data &&
-    (new Date(
-      data.date.getTime() + Math.round(Number(data.hours) * 60) * 60_000,
-    ) <= now
-      ? 'Dada'
-      : data.date > now
-        ? 'Por dar'
-        : 'En curso');
   return (
     <Sheet
       open={open}
@@ -212,7 +203,7 @@ export function ClassDetail({
                 {times(data.date, data.hours)}
               </p>
               <p className="mt-3 text-sm font-semibold">
-                {state}, {hoursText(data.hours)}
+                {classState(data.date, data.hours)}, {hoursText(data.hours)}
               </p>
               <dl className="mt-6 border-t-2 border-axis">
                 <DetailRow name="Profesor">

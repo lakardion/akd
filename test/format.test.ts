@@ -110,3 +110,25 @@ inZones('classesText has a singular', () => {
   assert.equal(format.studentsText(1), '1 alumno');
   assert.equal(format.studentsText(3), '3 alumnos');
 });
+
+inZones('classState rounds the end of a class to the minute', () => {
+  const start = new Date('2026-12-24T11:00:00Z');
+  assert.equal(format.classState(start, 1), 'Dada');
+  assert.equal(
+    format.classState(new Date('2026-12-24T11:30:00Z'), 1),
+    'En curso',
+  );
+  assert.equal(
+    format.classState(new Date('2026-12-24T12:00:00Z'), 1),
+    'En curso',
+  );
+  assert.equal(
+    format.classState(new Date('2026-12-24T12:00:01Z'), 1),
+    'Por dar',
+  );
+  assert.equal(
+    format.classState(new Date('2026-12-24T11:00:00Z'), 1.01),
+    'En curso',
+  );
+  assert.equal(format.classState(new Date('2026-12-24T10:59:00Z'), 1), 'Dada');
+});
