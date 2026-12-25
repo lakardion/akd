@@ -238,10 +238,8 @@ test('"Horario" and "Lista" switch the view and keep the filter', async ({
 
   await page.setViewportSize({ width: 1023, height: 900 });
   await page.goto('/clases?vista=horario');
-  await expect(
-    page.getByRole('region', { name: 'Lista de clases' }),
-  ).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'Horario' })).toHaveCount(0);
+  await expect(schedule(page)).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Horario' })).toBeVisible();
 });
 
 for (const colorScheme of themes)
@@ -510,20 +508,14 @@ const steps = (page: Page, name = 'Semana') =>
   page.getByRole('group', { name });
 const dayOf = (page: Page) => new URL(page.url()).searchParams.get('dia');
 
-test('/clases opens the schedule from 1024 px up and the list below', async ({
-  page,
-}) => {
+test('/clases opens the schedule at every width', async ({ page }) => {
   await showRows(page, thursday());
-  for (const width of [1440, 1024]) {
+  for (const width of [1440, 1024, 1023, 375]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/clases');
     await expect(schedule(page)).toBeVisible();
+    await expect(dayRegion(page).first()).toBeVisible();
   }
-  await page.setViewportSize({ width: 1023, height: 900 });
-  await page.goto('/clases');
-  await expect(
-    page.getByRole('region', { name: 'Lista de clases' }),
-  ).toBeVisible();
 });
 
 test('the steps move by a week by keyboard, "Hoy" and "Back" work, and the filter stays', async ({
@@ -664,27 +656,27 @@ for (const colorScheme of themes)
   }) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 375, height: 800 });
-    await page.goto('/clases');
+    await page.goto('/clases?vista=lista');
     await expect(page.getByRole('heading', { name: 'Clases' })).toBeVisible();
-    await expect(steps(page, 'Fecha')).toHaveCount(0);
-    await page.goto('/clases?dia=2099-03-05');
+    await expect(steps(page, 'Fecha')).toContainText('Todas las clases');
+    await page.goto('/clases?vista=lista&dia=2099-03-05');
     await expect(steps(page, 'Fecha')).toContainText('Hasta el jue 05/03');
     for (const width of [375, 320]) {
       await page.setViewportSize({ width, height: 800 });
-      const [before, after] = await Promise.all(
-        ['Una semana antes', 'Una semana después'].map(
+      const tops = await Promise.all(
+        ['Una semana antes', 'Una semana después', 'Hoy'].map(
           async (name) =>
             (await steps(page, 'Fecha')
               .getByRole('button', { name })
               .boundingBox())!.y,
         ),
       );
-      expect(before).toBe(after);
+      expect(new Set(tops).size).toBe(1);
     }
     await expectAccessible(page);
     await expectNoSidewaysScroll(page);
     await page.getByRole('button', { name: 'Ver todas' }).click();
-    await expect(steps(page, 'Fecha')).toHaveCount(0);
+    await expect(steps(page, 'Fecha')).toContainText('Todas las clases');
     await expect.poll(() => dayOf(page)).toBeNull();
   });
 
@@ -1106,3 +1098,327 @@ test('a slot is an hour at 1280 px when the axis has more than 18 hours', async 
   await page.goto('/clases?vista=horario');
   await expect(page.locator('[data-at]')).toHaveCount(7 * 22);
 });
+
+const strip = (page: Page) => page.getByRole('group', { name: 'Día' });
+const dayRegion = (page: Page) =>
+  page.getByRole('region', { name: /\d de (marzo|abril), / });
+const filtersButton = (page: Page) =>
+  page.getByRole('button', { name: /^Filtros/ });
+
+test('a phone shows the strip of the week and the classes of one day', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await showRows(page, weekRows());
+  await page.goto('/clases');
+  await expect(strip(page).getByRole('button')).toHaveCount(7);
+  await expect(
+    strip(page).getByRole('button', {
+      name: 'jueves 5 de marzo, hoy, 3 clases',
+    }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(dayRegion(page)).toHaveCount(1);
+  const links = dayRegion(page).getByRole('link');
+  await expect(links).toHaveCount(3);
+  await expect(links.first()).toContainText(
+    times(instant('2099-03-05', '08:00'), '1.00'),
+  );
+  /** The classes do not share an hour, but each has the full width, so each has its own line. */
+  const boxes = await links.evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect().toJSON()),
+  );
+  for (const [i, box] of boxes.slice(1).entries())
+    expect(box.y).toBeGreaterThanOrEqual(boxes[i]!.y + boxes[i]!.height);
+  const rule = (await links
+    .last()
+    .locator('[data-slot=class-rule]')
+    .boundingBox())!;
+  expect(rule.x).toBeGreaterThan(375 / 2);
+});
+
+test('a press on a day shows it, "hoy" leaves no day and "Back" brings it back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await showRows(page, weekRows());
+  await page.goto('/clases');
+  const links = dayRegion(page).getByRole('link');
+  await expect(links).toHaveCount(3);
+  const monday = strip(page).getByRole('button', {
+    name: 'lunes 2 de marzo, 1 clase',
+  });
+  await monday.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/dia=2099-03-02/);
+  await expect(links).toHaveCount(1);
+  await expect(monday).toHaveAttribute('aria-pressed', 'true');
+  await expect(monday).toBeFocused();
+  await strip(page)
+    .getByRole('button', { name: /, hoy, / })
+    .click();
+  await expect.poll(() => dayOf(page)).toBeNull();
+  await expect(links).toHaveCount(3);
+  await page.goBack();
+  await expect(page).toHaveURL(/dia=2099-03-02/);
+  await expect(links).toHaveCount(1);
+});
+
+test('the strip keeps the focus when "Back" changes the week', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/clases?dia=2099-03-04');
+  await page.getByRole('button', { name: 'Semana siguiente' }).click();
+  const tuesday = strip(page).getByRole('button', { name: /^martes 10/ });
+  await tuesday.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/dia=2099-03-10/);
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/dia=2099-03-04/);
+  await expect(
+    strip(page).getByRole('button', { name: /^martes 3/ }),
+  ).toBeFocused();
+});
+
+test('a new week moves the strip at once and shows a skeleton until its classes come', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await showRows(page, weekRows());
+  await page.goto('/clases');
+  await expect(dayRegion(page).getByRole('link')).toHaveCount(3);
+  let open = () => {};
+  const held = new Promise<void>((resolve) => (open = resolve));
+  await page.route(/classSessions\.range/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: 'Semana siguiente' }).click();
+  await expect(
+    strip(page).getByRole('button', { name: 'lunes 9 de marzo', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    schedule(page).getByRole('status').filter({ hasText: 'Cargando' }),
+  ).toBeVisible();
+  await expect(dayRegion(page)).toHaveCount(0);
+  open();
+  await expect(
+    strip(page).getByRole('button', { name: 'lunes 9 de marzo, 0 clases' }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('No hay clases este día.')).toBeVisible();
+});
+
+test('an hour button of a phone opens the form at that hour, and the save keeps the focus on it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const teachers = await read(page, 'teachers.list');
+  const teacher = teachers.find((t: { isActive: boolean }) => t.isActive);
+  await page.goto(emptyWeek);
+  const button = page.getByRole('button', {
+    name: 'Agregar clase el miércoles 8 de abril a las 10:00',
+  });
+  await button.click();
+  const sheet = page.getByRole('dialog', { name: 'Agregar clase' });
+  await expect(sheet.getByRole('textbox', { name: 'Fecha' })).toHaveValue(
+    '08/04/2099',
+  );
+  await expect(
+    sheet.getByRole('textbox', { name: 'Hora de inicio' }),
+  ).toHaveValue('10:00');
+  await sheet
+    .getByRole('combobox', { name: 'Profesor', exact: true })
+    .fill(teacher.lastName);
+  await sheet.getByRole('option', { name: fullName(teacher) }).click();
+  await sheet
+    .getByRole('combobox', { name: 'Precio del profesor por hora' })
+    .selectOption({ index: 1 });
+  await sheet.getByRole('textbox', { name: 'Duración (h)' }).fill('1');
+  await sheet.getByRole('button', { name: 'Guardar clase' }).click();
+  try {
+    await expect(sheet).toBeHidden();
+    await expect(dayRegion(page).getByRole('link')).toHaveCount(1);
+    await expect(button).toBeFocused();
+  } finally {
+    const made = await read(
+      page,
+      'classSessions.range',
+      { from: instant('2099-04-08'), to: instant('2099-04-09') },
+      ['from', 'to'],
+    );
+    for (const { id } of made) await post(page, 'classSessions.delete', { id });
+  }
+});
+
+test('with no teacher price a phone has no hour buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await answer(page, 'rates.hourRates', []);
+  await page.goto(emptyWeek);
+  await expect(page.locator('[data-reason]')).toBeVisible();
+  await expect(page.getByText('No hay clases este día.')).toBeVisible();
+  await expect(
+    page.getByRole('group', { name: 'Agregar clase a las' }),
+  ).toHaveCount(0);
+});
+
+test('the filters of a phone are behind their button, which counts them', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await showRows(page, weekRows());
+  await page.goto('/clases');
+  const toggle = filtersButton(page);
+  const fields = [
+    page.getByLabel('Profesor', { exact: true }),
+    studentField(page),
+    payField(page),
+  ];
+  await expect(toggle).toHaveAccessibleName('Filtros');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  for (const field of fields) await expect(field).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  for (const field of fields) await expect(field).toBeVisible();
+  await showRows(page, []);
+  await payField(page).selectOption('pagada');
+  await expect(toggle).toHaveAccessibleName('Filtros, 1 en uso');
+  await expect(
+    page.getByText('Ninguna clase de este día coincide con los filtros.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect(page).not.toHaveURL(/pago=/);
+  await expect(toggle).toHaveAccessibleName('Filtros');
+  await expect(page.getByText('No hay clases este día.')).toBeVisible();
+
+  await page.goto('/clases?vista=lista');
+  await expect(toggle).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(toggle).toBeHidden();
+  for (const field of fields) await expect(field).toBeVisible();
+});
+
+test('the strip and the hours stick, and a new day starts under them', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 500 });
+  const many = (day: string) =>
+    Array.from({ length: 10 }, () =>
+      makeRow(instant(day, '10:00'), '1.00', [noDebt]),
+    );
+  await showRows(page, [...many('2099-03-05'), ...many('2099-03-06')]);
+  await page.goto('/clases');
+  const links = dayRegion(page).getByRole('link');
+  await expect(links).toHaveCount(10);
+  const edges = () =>
+    page.evaluate(() => {
+      const box = (el: Element | null) => el!.getBoundingClientRect();
+      return {
+        main: box(document.querySelector('main')).top,
+        strip: box(document.querySelector('[role=group][aria-label=Día]')),
+        row: box(
+          document.querySelector(
+            'section[aria-label=Horario] div[aria-hidden].sticky',
+          ),
+        ),
+      };
+    });
+  const linkTop = () =>
+    links.first().evaluate((el) => el.getBoundingClientRect().top);
+  const first = await edges();
+  const headsBottom = first.main + first.strip.height + first.row.height;
+  /** The first link goes far above the heads. */
+  const by = (await linkTop()) - headsBottom + 150;
+  await page.locator('main').evaluate((main, by) => (main.scrollTop += by), by);
+  const stuck = await edges();
+  expect(Math.abs(stuck.strip.top - stuck.main)).toBeLessThanOrEqual(1);
+  expect(Math.abs(stuck.row.top - stuck.strip.bottom)).toBeLessThanOrEqual(1);
+  expect(await linkTop()).toBeLessThan(stuck.row.bottom);
+  await strip(page)
+    .getByRole('button', { name: /^viernes 6/ })
+    .click();
+  await expect(dayRegion(page)).toHaveAccessibleName(/^viernes 6/);
+  await expect
+    .poll(async () => (await linkTop()) - stuck.row.bottom)
+    .toBeGreaterThanOrEqual(-1);
+  expect((await linkTop()) - stuck.row.bottom).toBeLessThan(20);
+});
+
+test('a failed load keeps the strip, and the retry brings the classes', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await showRows(page, thursday());
+  const abort = (route: Route) => route.abort();
+  await page.route(/classSessions\.range/, abort);
+  await page.goto('/clases');
+  await expect(schedule(page).getByRole('alert')).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(strip(page).getByRole('button')).toHaveCount(7);
+  await page.unroute(/classSessions\.range/, abort);
+  await schedule(page).getByRole('button', { name: 'Reintentar' }).click();
+  await expect(dayRegion(page).getByRole('link')).toHaveCount(3);
+  await expect(schedule(page)).toBeFocused();
+});
+
+test('a phone that turns wide opens the schedule at the day', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 500 });
+  await showRows(page, weekRows());
+  await page.goto('/clases');
+  await expect(dayRegion(page).getByRole('link')).toHaveCount(3);
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await expectOpenAt(page);
+});
+
+for (const colorScheme of themes)
+  test(`the schedule of a phone passes axe and fits 375 and 320 px, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    const long = (lastName: string) => ({
+      ...noDebt,
+      name: 'María Candelaria Josefina',
+      lastName,
+    });
+    await showRows(page, [
+      ...thursday(),
+      makeRow(instant('2099-03-05', '10:00'), '4.00', [
+        long('Fernández de Kirchner Ibarguren'),
+        long('Rodríguez Larreta Zubizarreta'),
+      ]),
+    ]);
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/clases');
+      await expect(dayRegion(page).getByRole('link')).toHaveCount(4);
+      await expect(
+        page
+          .getByRole('group', { name: 'Agregar clase a las' })
+          .getByRole('button'),
+      ).toHaveCount(7);
+      const small = await page
+        .locator(
+          '[aria-label=Día] button, [role=group][aria-labelledby] button',
+        )
+        .evaluateAll((buttons) =>
+          buttons
+            .map((button) => button.getBoundingClientRect())
+            .filter((box) => box.width < 44 || box.height < 44),
+        );
+      expect(small).toEqual([]);
+      await expectAccessible(page);
+      await expectNoSidewaysScroll(page);
+      await filtersButton(page).click();
+      await expect(payField(page)).toBeVisible();
+      await expectAccessible(page);
+      await expectNoSidewaysScroll(page);
+    }
+    await showRows(page, []);
+    await page.goto('/clases');
+    await expect(page.getByText('No hay clases este día.')).toBeVisible();
+    await expectAccessible(page);
+    await expectNoSidewaysScroll(page);
+  });

@@ -993,11 +993,16 @@ for (const colorScheme of themes)
         `/clases?vista=lista&profesor=${teacherId}&alumno=${student.id}&pago=impaga`,
       );
       await expect(rows(page).first()).toBeVisible();
+      /** The fields of a phone are behind the button. */
+      if (width === 320)
+        await page.getByRole('button', { name: 'Filtros, 3 en uso' }).click();
       await expect(studentField(page)).toHaveValue(fullName(student));
       await expectAccessible(page);
       await expectNoSidewaysScroll(page);
       isRefusing = true;
       await page.goto(`/clases?vista=lista&alumno=${crypto.randomUUID()}`);
+      if (width === 320)
+        await page.getByRole('button', { name: 'Filtros, 1 en uso' }).click();
       await expect(page.getByText('Alumno desconocido.')).toBeVisible();
       await expect(
         page.getByText('Ninguna clase coincide con los filtros.'),

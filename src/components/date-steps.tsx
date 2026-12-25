@@ -43,7 +43,7 @@ export function DateSteps({
     <div
       role="group"
       aria-label={isWeek ? 'Semana' : 'Fecha'}
-      className="flex flex-wrap items-center gap-1"
+      className="flex flex-wrap items-center gap-1 max-lg:w-full"
     >
       <Button
         variant="outline"
@@ -58,6 +58,7 @@ export function DateSteps({
       </span>
       <DatePicker
         locale="es"
+        className="max-lg:flex max-lg:min-w-0 max-lg:grow max-lg:basis-28"
         min={firstDay}
         max={lastDay}
         value={isWeek ? shown : (day ?? null)}
@@ -69,7 +70,7 @@ export function DateSteps({
         <DatePickerTrigger
           aria-label={`${text}. Ir a una fecha`}
           render={<Button variant="ghost" />}
-          className="min-w-0 shrink gap-1.5 px-2 font-bold max-lg:h-auto max-lg:min-h-11 max-lg:grow max-lg:basis-32 max-lg:whitespace-normal lg:min-w-72"
+          className="min-w-0 shrink gap-1.5 px-2 font-bold max-lg:h-auto max-lg:min-h-11 max-lg:grow max-lg:basis-28 max-lg:whitespace-normal lg:min-w-72"
         >
           <CalendarDays aria-hidden className="max-lg:hidden" />
           {text}
