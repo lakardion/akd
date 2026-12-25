@@ -110,8 +110,8 @@ function History({
 }
 
 /**
- * With `gcTime` 0 the edit form of the list, which reads the same query, never
- * opens with old values.
+ * With `gcTime` 0 the page never starts from the balance of an older visit,
+ * which a cobro keeps from its first render.
  */
 function Student({ id }: { id: string }) {
   const [isCharging, setIsCharging] = useState(false);

@@ -17,8 +17,8 @@ import {
   failOnPageFailures,
   themes,
 } from './checks.ts';
+import { post, read, refuse } from './api.ts';
 
-const headers = { 'X-Requested-With': 'XMLHttpRequest' };
 const debts = /students\.debts/;
 const pay = /payments\.payDebtTotal/;
 const quote = /payments\.quote/;
@@ -35,53 +35,8 @@ failOnPageFailures(
     [pay, create, undo].some((procedure) => procedure.test(response.url())),
 );
 
-const read = async (page: Page, proc: string, input?: object) => {
-  const query = input
-    ? `?input=${encodeURIComponent(JSON.stringify({ json: input }))}`
-    : '';
-  const response = await page.request.get(`/api/trpc/${proc}${query}`, {
-    headers,
-  });
-  return (await response.json()).result.data.json;
-};
 const single = (page: Page, id: string) =>
   read(page, 'students.single', { id });
-/** A refused call fails the test. */
-const post = async (
-  page: Page,
-  proc: string,
-  json: object,
-  dates: string[] = [],
-) => {
-  const response = await page.request.post(`/api/trpc/${proc}`, {
-    headers,
-    data: {
-      json,
-      meta: { values: Object.fromEntries(dates.map((d) => [d, ['Date']])) },
-    },
-  });
-  expect(response.ok()).toBe(true);
-  return response;
-};
-/** Answers the calls of `procedure` with a refusal, in the form of the batch link and superjson. */
-const refuse = (page: Page, procedure: RegExp, message: string) =>
-  page.route(procedure, (route) =>
-    route.fulfill({
-      status: 400,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        {
-          error: {
-            json: {
-              message,
-              code: -32600,
-              data: { code: 'BAD_REQUEST', httpStatus: 400 },
-            },
-          },
-        },
-      ]),
-    }),
-  );
 /** The only payment of today, for a student who had none. */
 async function todaysPayment(page: Page, studentId: string) {
   const history = await read(page, 'students.history', {
