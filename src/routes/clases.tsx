@@ -24,7 +24,12 @@ import {
 } from '../components/class-list.tsx';
 import { PageHeader } from '../components/page-header.tsx';
 import { ListSkeleton } from '../components/person-list.tsx';
-import { Schedule, useIsWide } from '../components/schedule.tsx';
+import {
+  Schedule,
+  WeekTotals,
+  useIsWide,
+  useWeek,
+} from '../components/schedule.tsx';
 import { EmptyState, ErrorState, ErrorText } from '../components/states.tsx';
 import { Button } from '../components/ui/button.tsx';
 import {
@@ -45,12 +50,17 @@ function Classes() {
   const router = useRouter();
   const isWide = useIsWide();
   const isSchedule = isWide && vista !== 'lista';
+  const filters = {
+    teacherId: profesor,
+    studentId: alumno,
+    paid: pago && pago === 'pagada',
+  };
+  const isFiltered = Boolean(profesor || alumno || pago);
+  const week = useWeek({ day: dia, isOn: isSchedule, isFiltered, ...filters });
   const list = useInfiniteQuery(
     trpc.classSessions.list.infiniteQueryOptions(
       {
-        teacherId: profesor,
-        studentId: alumno,
-        paid: pago && pago === 'pagada',
+        ...filters,
         until: dia ? instant(addDays(dia, 1)) : undefined,
       },
       {
@@ -61,7 +71,7 @@ function Classes() {
     ),
   );
   const classes = list.data?.pages.flatMap((page) => page.classSessions);
-  const hasFilter = Boolean(profesor || alumno || pago || dia);
+  const hasFilter = isFiltered || Boolean(dia);
   /** A filter adds an entry, so "Back" brings the old one back. */
   const setFilters = (change: ClassFilterValue & { dia?: string }) =>
     navigate({ search: (old) => ({ ...old, ...change }), resetScroll: false });
@@ -95,6 +105,15 @@ function Classes() {
     setTimeout(() => {
       if (document.activeElement === document.body) focusList();
     });
+  const clearFilters = () => {
+    focusList();
+    void setFilters({
+      profesor: undefined,
+      alumno: undefined,
+      pago: undefined,
+      ...(!isSchedule && { dia: undefined }),
+    });
+  };
   const steps = (
     <DateSteps
       day={dia}
@@ -181,34 +200,46 @@ function Classes() {
             </div>
           </div>
         </PageHeader>
-      </div>
-      {!isWide && dia && <div className={`${side} pb-4`}>{steps}</div>}
-      {!isSchedule && (
-        <div className={`${side} pb-4`}>
-          <ClassFilters
-            value={{ profesor, alumno, pago }}
-            onChange={(change) => void setFilters(change)}
-          />
+        <div className="mt-4 flex flex-col gap-4">
+          {!isWide && dia && steps}
+          <div className="flex flex-col gap-x-6 gap-y-3 xl:flex-row xl:items-end xl:justify-between">
+            <div className="min-w-0 grow xl:basis-md">
+              <ClassFilters
+                value={{ profesor, alumno, pago }}
+                onChange={(change) => void setFilters(change)}
+              />
+            </div>
+            {isSchedule && <WeekTotals week={week} studentId={alumno} />}
+          </div>
         </div>
-      )}
+      </div>
       <section
         ref={listRef}
         tabIndex={-1}
         aria-label={isSchedule ? 'Horario' : 'Lista de clases'}
         className={cn(
           'outline-none',
-          !isSchedule && list.isPlaceholderData && 'opacity-60',
+          (isSchedule ? week.isOld : list.isPlaceholderData) && 'opacity-60',
         )}
       >
+        <p role="status" className="sr-only">
+          {isSchedule
+            ? week.rows &&
+              !week.isOld &&
+              `${classesText(week.rows.length)} en la semana`
+            : classes &&
+              !list.isPlaceholderData &&
+              `${classesText(classes.length)} en la lista`}
+        </p>
         {isSchedule ? (
-          <Schedule day={dia} focusSection={focusList} />
+          <Schedule
+            day={dia}
+            week={week}
+            focusSection={focusList}
+            onClear={clearFilters}
+          />
         ) : (
           <>
-            <p role="status" className="sr-only">
-              {classes &&
-                !list.isPlaceholderData &&
-                `${classesText(classes.length)} en la lista`}
-            </p>
             {list.error && !list.isFetchNextPageError && (
               <div className={side}>
                 <ErrorState
@@ -229,18 +260,7 @@ function Classes() {
                 {hasFilter || list.isPlaceholderData ? (
                   <EmptyState
                     action={
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          focusList();
-                          void setFilters({
-                            profesor: undefined,
-                            alumno: undefined,
-                            pago: undefined,
-                            dia: undefined,
-                          });
-                        }}
-                      >
+                      <Button variant="outline" onClick={clearFilters}>
                         Limpiar filtros
                       </Button>
                     }

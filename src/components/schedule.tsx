@@ -1,10 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { cn } from 'cn';
 import { Lock } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type RefObject,
 } from 'react';
@@ -19,11 +21,21 @@ import {
   times,
   weekdayName,
 } from '../format.ts';
-import { addDays, axisOf, mondayOf, spanOf, stack } from '../schedule.ts';
+import {
+  addDays,
+  axisOf,
+  mondayOf,
+  spanOf,
+  stack,
+  weekText,
+  weekTotals,
+} from '../schedule.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { ClassStudents, type ClassRow } from './class-list.tsx';
-import { Bone, ErrorState, Skeleton } from './states.tsx';
-import { PersonName, ClassRule } from './values.tsx';
+import { Fact } from './person-list.tsx';
+import { Bone, EmptyState, ErrorState, Skeleton } from './states.tsx';
+import { Button } from './ui/button.tsx';
+import { ClassRule, DebtMark, Hours, Money, PersonName } from './values.tsx';
 
 const wide = matchMedia('(min-width: 64rem)');
 const onWide = (onChange: () => void) => {
@@ -225,24 +237,89 @@ const ScheduleSkeleton = () => (
   </Skeleton>
 );
 
-/** The seven days of the week of `day`, or of this week, each as a band with its classes on the hours of the day. `focusSection` gets the focus back to the region when the load is tried again. */
-export function Schedule({
+/** The classes of the week of `day`, or of this week. While another week or filter loads, `rows` are the old ones, and `monday` and `isFiltered` are what these rows belong to. */
+export function useWeek({
   day,
-  focusSection,
+  isOn,
+  isFiltered,
+  ...filters
 }: {
   day?: string;
+  isOn: boolean;
+  isFiltered: boolean;
+  teacherId?: string;
+  studentId?: string;
+  paid?: boolean;
+}) {
+  const monday = mondayOf(day ?? isoDay());
+  const query = useQuery(
+    trpc.classSessions.range.queryOptions(
+      { from: instant(monday), to: instant(addDays(monday, 7)), ...filters },
+      { placeholderData: keepPreviousData, enabled: isOn },
+    ),
+  );
+  const isOld = query.isPlaceholderData;
+  const [shownFor, setShownFor] = useState({ monday, isFiltered });
+  /** After a failed load the retry shows the old rows again, so they keep their own week. */
+  if (
+    query.data &&
+    !isOld &&
+    (shownFor.monday !== monday || shownFor.isFiltered !== isFiltered)
+  )
+    setShownFor({ monday, isFiltered });
+  /** The class of the Sunday before that ends after midnight is not in the week. */
+  const rows = query.data?.filter((row) => isoDay(row.date) >= shownFor.monday);
+  return { ...shownFor, query, rows, isOld };
+}
+
+type Week = ReturnType<typeof useWeek>;
+
+/** The totals of the week. They are a dash until they belong to the week and the filters on the screen. */
+export function WeekTotals({
+  week,
+  studentId,
+}: {
+  week: Week;
+  studentId?: string;
+}) {
+  const totals =
+    week.rows && !week.isOld ? weekTotals(week.rows, studentId) : undefined;
+  return (
+    <dl className="flex gap-x-4">
+      <Fact label="Clases">{totals?.classes ?? '—'}</Fact>
+      <Fact label="Horas">
+        <Hours value={totals?.hours} />
+      </Fact>
+      <Fact label="Deuda de la semana">
+        {totals?.hasDebt ? (
+          <DebtMark hideWord>
+            <Money value={totals.debt} />
+          </DebtMark>
+        ) : (
+          <Money value={totals?.debt} />
+        )}
+      </Fact>
+    </dl>
+  );
+}
+
+/** The seven days of the week, each as a band with its classes on the hours of the day. `focusSection` gets the focus back to the region when the load is tried again. */
+export function Schedule({
+  day,
+  week,
+  focusSection,
+  onClear,
+}: {
+  day?: string;
+  week: Week;
   focusSection: () => void;
+  onClear: () => void;
 }) {
   const shown = day ?? isoDay();
-  const monday = mondayOf(shown);
-  const week = useQuery(
-    trpc.classSessions.range.queryOptions({
-      from: instant(monday),
-      to: instant(addDays(monday, 7)),
-    }),
-  );
+  const { monday, rows, query } = week;
+  const isEmpty = rows?.length === 0;
   const target = useRef<HTMLElement>(null);
-  const hasBands = week.data !== undefined;
+  const hasBands = query.data !== undefined;
   /** The router scrolls when the page has rendered, so this comes a frame later and wins. */
   useEffect(() => {
     if (!hasBands) return;
@@ -251,33 +328,56 @@ export function Schedule({
     );
     return () => cancelAnimationFrame(frame);
   }, [hasBands, monday, day]);
-  const error = week.error && (
+  /** A week that turns empty can be scrolled under the sticky head. */
+  useEffect(() => {
+    if (isEmpty) target.current?.scrollIntoView({ block: 'nearest' });
+  }, [isEmpty, week.isFiltered]);
+  const error = query.error && (
     <div className="px-6">
       <ErrorState
-        isRetrying={week.isFetching}
+        isRetrying={query.isFetching}
         onRetry={() => {
           focusSection();
-          void week.refetch();
+          void query.refetch();
         }}
       >
-        {errorText(week.error)}
+        {errorText(query.error)}
       </ErrorState>
     </div>
   );
-  if (!week.data)
+  if (!rows)
     return (
       <>
         {error}
-        {week.isPending && <ScheduleSkeleton />}
+        {query.isPending && <ScheduleSkeleton />}
       </>
     );
-  /** The class of the Sunday before that ends after midnight is not in the week. */
-  const rows = week.data.filter((row) => isoDay(row.date) >= monday);
   const axis = axisOf(rows);
   const total = axis.to - axis.from;
   return (
     <>
       {error}
+      {isEmpty && (
+        <section ref={target} className={cn('px-6', belowHeads)}>
+          <EmptyState
+            action={
+              week.isFiltered && (
+                <Button
+                  variant="outline"
+                  className={belowHeads}
+                  onClick={onClear}
+                >
+                  Limpiar filtros
+                </Button>
+              )
+            }
+          >
+            {week.isFiltered
+              ? 'Ninguna clase de la semana coincide con los filtros.'
+              : `No hay clases del ${weekText(monday)}.`}
+          </EmptyState>
+        </section>
+      )}
       <div
         aria-hidden
         className="sticky top-(--head-height) z-2 grid h-9 grid-cols-[9rem_1fr] border-b-2 border-axis bg-muted text-sm font-semibold"
@@ -305,7 +405,7 @@ export function Schedule({
             date={date}
             rows={rows.filter((row) => isoDay(row.date) === date)}
             axis={axis}
-            bandRef={date === shown ? target : undefined}
+            bandRef={date === shown && !isEmpty ? target : undefined}
           />
         );
       })}
