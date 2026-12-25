@@ -1,5 +1,14 @@
-import type { ReactNode } from 'react';
-import { day, hours, hoursText, isoDay, money, moneyText } from '../format.ts';
+import { cn } from 'cn';
+import type { CSSProperties, ReactNode } from 'react';
+import {
+  classProgress,
+  day,
+  hours,
+  hoursText,
+  isoDay,
+  money,
+  moneyText,
+} from '../format.ts';
 
 type AmountProps = {
   /** With no value it shows a dash, for a total that still loads. */
@@ -67,4 +76,32 @@ export const HourBar = ({
     className={`hidden h-3.5 xl:block ${isDebt ? 'border border-debt-edge bg-debt-bar' : 'bg-bar'}`}
     style={{ width: (Number(value) / max) * 88 }}
   />
+);
+
+/** A line that fills as a class goes: full means given, empty means to come, part full means running now. It only decorates: the state is in the text next to it. */
+export const ClassRule = ({
+  date,
+  length,
+  className,
+  style,
+}: {
+  date: Date;
+  length: string | number;
+  className?: string;
+  style?: CSSProperties;
+}) => (
+  <span
+    aria-hidden
+    data-slot="class-rule"
+    className={cn(
+      'block h-2 border-[1.5px] border-foreground bg-background',
+      className,
+    )}
+    style={style}
+  >
+    <span
+      className="block h-full bg-foreground"
+      style={{ width: `${classProgress(date, length) * 100}%` }}
+    />
+  </span>
 );

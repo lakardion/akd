@@ -55,6 +55,7 @@ import { toast } from './ui/toast.tsx';
 import { UndoButton } from './undo-payment.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.tsx';
 import {
+  ClassRule,
   DateText,
   DebtMark,
   HourBar,
@@ -64,6 +65,8 @@ import {
 } from './values.tsx';
 
 const person = { name: 'Abril', lastName: 'Acuña' };
+/** A class of 1 h that started 30 minutes before the module loaded. */
+const running = new Date(Date.now() - 30 * 60_000);
 
 function ListParts() {
   const [text, setText] = useState('');
@@ -556,6 +559,17 @@ export function Gallery() {
         </span>
         <HourBar value="38" max={38} isDebt />
         <HourBar value="9" max={38} />
+        <ClassRule
+          date={instant('2020-01-06', '10:00')}
+          length="1"
+          className="w-24"
+        />
+        <ClassRule date={running} length="1" className="w-24" />
+        <ClassRule
+          date={instant('2099-03-05', '10:00')}
+          length="1"
+          className="w-24"
+        />
       </Part>
       <Part title="Estados">
         <ListParts />

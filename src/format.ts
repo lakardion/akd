@@ -85,7 +85,7 @@ export const time = (date: Date) => {
   return `${p.hour}:${p.minute}`;
 };
 /** The end of a class, rounded to the minute. */
-const classEnd = (date: Date, length: Amount) =>
+export const classEnd = (date: Date, length: Amount) =>
   new Date(date.getTime() + Math.round(Number(length) * 60) * 60_000);
 
 /** `08:00 a 09:30`. The end is rounded to the minute. */
@@ -100,6 +100,16 @@ export const classState = (date: Date, length: Amount) => {
     : date > now
       ? 'Por dar'
       : 'En curso';
+};
+
+/** How much of a class is over, from 0 to 1. */
+export const classProgress = (date: Date, length: Amount) => {
+  const start = date.getTime();
+  const over = Date.now() - start;
+  return Math.min(
+    1,
+    Math.max(0, over / (classEnd(date, length).getTime() - start)),
+  );
 };
 
 /** `diciembre`, with the year when it is not this year in Argentina. */
