@@ -1,17 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
+import { z } from 'zod';
 import {
   bodyCell,
   Fact,
+  Filters,
   headCell,
   initials,
+  ListHeader,
   ListSkeleton,
+  SearchField,
   SummaryStrip,
 } from '../../components/person-list.tsx';
 import { ChargeSheet, owes } from '../../components/charge-sheet.tsx';
-import { PageHeader } from '../../components/page-header.tsx';
-import { SearchInput } from '../../components/search-input.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
 import {
   DeleteStudent,
@@ -32,6 +35,17 @@ import { fullName, matches, moneyText } from '../../format.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
 const side = 'px-4 lg:px-6';
+
+const filters = {
+  todos: { label: 'Todos', is: () => true },
+  deuda: { label: 'Con deuda', is: owes },
+  'sin-horas': {
+    label: 'Sin horas',
+    is: (s: Student) => s.isActive && !owes(s) && Number(s.balance) === 0,
+  },
+  inactivos: { label: 'Inactivos', is: (s: Student) => !s.isActive },
+};
+type Filter = keyof typeof filters;
 
 function StudentRow({
   student,
@@ -68,7 +82,7 @@ function StudentRow({
         <Link
           to="/alumnos/$id"
           params={{ id: student.id }}
-          className="underline-offset-4 hover:underline max-lg:flex max-lg:min-h-11 max-lg:items-center lg:mr-2"
+          className="underline-offset-4 hover:underline max-lg:flex max-lg:min-h-11 max-lg:scroll-mt-20 max-lg:items-center lg:mr-2"
         >
           <PersonName person={student} />
         </Link>{' '}
@@ -136,7 +150,7 @@ function StudentRow({
         )}
       </td>
       <td role="cell" className={`${bodyCell} lg:pr-5`}>
-        <span className="flex items-center justify-end gap-1">
+        <span className="flex items-center justify-end gap-1 max-lg:[&_button]:scroll-mt-20">
           {isDebtor && (
             <Button
               variant="outline"
@@ -195,15 +209,26 @@ function Totals({ students }: { students?: Student[] }) {
 }
 
 function Students() {
-  const [query, setQuery] = useState('');
   const [open, setOpen] = useState<
     { type: 'create' } | { type: StudentDialog; student: Student }
   >();
   const listRef = useRef<HTMLElement>(null);
   const list = useQuery(trpc.students.list.queryOptions());
-  const students = list.data?.filter((student) =>
-    matches(fullName(student), query),
+  const { buscar = '', filtro = 'todos' } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const setSearch = (
+    change: { buscar?: string; filtro?: Exclude<Filter, 'todos'> },
+    replace = false,
+  ) =>
+    navigate({
+      search: (old) => ({ ...old, ...change }),
+      replace,
+      resetScroll: false,
+    });
+  const found = list.data?.filter((student) =>
+    matches(fullName(student), buscar),
   );
+  const students = found?.filter(filters[filtro].is);
   /** One scale for both sides and for every search. */
   const max = Math.max(
     1,
@@ -225,15 +250,42 @@ function Students() {
   const count = students?.length;
 
   return (
-    <section className="flex w-full flex-col gap-3 py-4">
-      <div className={`flex flex-col gap-3 ${side}`}>
-        <PageHeader title="Alumnos">
-          <Button onClick={() => setOpen({ type: 'create' })}>
-            Agregar alumno
+    <section className="flex w-full flex-col pb-4">
+      <ListHeader
+        title="Alumnos"
+        search={
+          <SearchField
+            label="Buscar alumnos"
+            value={buscar}
+            onChange={(text) => setSearch({ buscar: text || undefined }, true)}
+          />
+        }
+        filters={
+          <Filters
+            label="Filtrar alumnos"
+            value={filtro}
+            onChange={(next) =>
+              setSearch({ filtro: next === 'todos' ? undefined : next })
+            }
+            items={Object.entries(filters).map(([value, { label, is }]) => ({
+              value: value as Filter,
+              label,
+              count: found?.filter(is).length,
+            }))}
+          />
+        }
+        action={
+          <Button
+            className="max-lg:px-3"
+            onClick={() => setOpen({ type: 'create' })}
+          >
+            <Plus aria-hidden />
+            <span>
+              Agregar<span className="max-lg:sr-only"> alumno</span>
+            </span>
           </Button>
-        </PageHeader>
-        <SearchInput label="Buscar alumnos" onSearch={setQuery} />
-      </div>
+        }
+      />
       <section
         ref={listRef}
         tabIndex={-1}
@@ -258,7 +310,23 @@ function Students() {
         {students?.length === 0 && (
           <div className={side}>
             {list.data?.length ? (
-              <EmptyState>No hay alumnos que coincidan.</EmptyState>
+              <EmptyState
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearch({ buscar: undefined, filtro: undefined });
+                      listRef.current?.focus({ preventScroll: true });
+                    }}
+                  >
+                    Limpiar filtros
+                  </Button>
+                }
+              >
+                {buscar.trim()
+                  ? `No hay alumnos con “${buscar}”.`
+                  : 'No hay alumnos en este filtro.'}
+              </EmptyState>
             ) : (
               <EmptyState
                 action={
@@ -353,4 +421,13 @@ function Students() {
   );
 }
 
-export const Route = createFileRoute('/alumnos/')({ component: Students });
+export const Route = createFileRoute('/alumnos/')({
+  validateSearch: z.object({
+    buscar: z.string().optional().catch(undefined),
+    filtro: z
+      .enum(['deuda', 'sin-horas', 'inactivos'])
+      .optional()
+      .catch(undefined),
+  }),
+  component: Students,
+});

@@ -1,6 +1,13 @@
-import type { ReactNode } from 'react';
+import { Search } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import { words } from '../format.ts';
+import { PageHeader } from './page-header.tsx';
 import { Bone, Skeleton } from './states.tsx';
+import { Input } from './ui/input.tsx';
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from './ui/segmented-control.tsx';
 
 /** The classes of a head cell of a people table. The head sticks to the top of `main`. */
 export const headCell =
@@ -59,3 +66,88 @@ export const initials = (rows: { lastName: string }[]) =>
     const letter = letterOf(row.lastName);
     return i > 0 && letter === letterOf(rows[i - 1]!.lastName) ? '' : letter;
   });
+
+/** The top of a people list: the title, the search, the filters and the main action. Below `lg` the search row sticks to the top. */
+export const ListHeader = ({
+  title,
+  search,
+  filters,
+  action,
+}: {
+  title: string;
+  search: ReactNode;
+  filters: ReactNode;
+  action: ReactNode;
+}) => (
+  <PageHeader title={title} isList>
+    <div className="sticky top-0 z-2 flex gap-2 bg-background px-4 py-3 lg:contents">
+      {search}
+      <div className="lg:order-last lg:ml-auto">{action}</div>
+    </div>
+    <div className="px-4 pb-3 lg:contents">{filters}</div>
+  </PageHeader>
+);
+
+/** `value` is the text of the address. The router updates it in a transition, so a controlled field would jump back while the user types. The draft holds the text until the field loses the focus. */
+export function SearchField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState<string>();
+  return (
+    <div className="relative min-w-0 grow lg:max-w-80">
+      <Search
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-3 size-4.5 -translate-y-1/2 text-muted-foreground"
+      />
+      <Input
+        type="search"
+        aria-label={label}
+        placeholder="Buscar por nombre"
+        className="pl-10"
+        value={draft ?? value}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          onChange(e.target.value);
+        }}
+        onBlur={() => setDraft(undefined)}
+      />
+    </div>
+  );
+}
+
+/** A short choice with a count on each item. A count that is not there yet shows a dash. */
+export function Filters<T extends string>({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  items: { value: T; label: string; count?: number }[];
+}) {
+  return (
+    <SegmentedControl
+      aria-label={label}
+      value={value}
+      onValueChange={(next) => next && onChange(next as T)}
+    >
+      {items.map((item) => (
+        <SegmentedControlItem
+          key={item.value}
+          value={item.value}
+          className="px-1.5 max-lg:h-13 max-lg:scroll-mt-20 max-lg:flex-col-reverse max-lg:gap-0 max-lg:text-sm sm:px-2.5 xl:px-3.5"
+        >
+          {item.label} <b>{item.count ?? '—'}</b>
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+}

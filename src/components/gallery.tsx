@@ -15,7 +15,7 @@ import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
 import { MonthPicker } from './month-picker.tsx';
 import { PageHeader } from './page-header.tsx';
-import { Fact, SummaryStrip } from './person-list.tsx';
+import { Fact, Filters, SearchField, SummaryStrip } from './person-list.tsx';
 import { PeoplePicker, PersonPicker, type Person } from './person-picker.tsx';
 import {
   Bone,
@@ -55,6 +55,25 @@ import {
 } from './values.tsx';
 
 const person = { name: 'Abril', lastName: 'Acuña' };
+
+function ListParts() {
+  const [text, setText] = useState('');
+  const [filter, setFilter] = useState('todos');
+  return (
+    <div className="flex flex-col gap-3">
+      <SearchField label="Buscar alumnos" value={text} onChange={setText} />
+      <Filters
+        label="Filtrar alumnos"
+        value={filter}
+        onChange={setFilter}
+        items={[
+          { value: 'todos', label: 'Todos', count: 24 },
+          { value: 'deuda', label: 'Con deuda' },
+        ]}
+      />
+    </div>
+  );
+}
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="flex flex-col gap-3 border-t py-6">
@@ -458,6 +477,7 @@ export function Gallery() {
         <HourBar value="9" max={38} />
       </Part>
       <Part title="Estados">
+        <ListParts />
         <SummaryStrip>
           <Fact label="Activos">24</Fact>
           <Fact

@@ -3,6 +3,7 @@ import type { Student } from '../../src/components/student-actions.tsx';
 import {
   fullName,
   hours,
+  matches,
   money,
   moneyText,
   thisMonth,
@@ -53,6 +54,28 @@ const factOf = (page: Page, label: string) =>
     .locator('dl > div')
     .filter({ has: page.getByText(label, { exact: true }) })
     .locator('dd');
+const rowsOf = (page: Page) => listOf(page).locator('tbody').getByRole('row');
+const filtersOf = (page: Page) =>
+  page.getByRole('radiogroup', { name: 'Filtrar alumnos' });
+const filterOf = (page: Page, name: string) =>
+  filtersOf(page).getByRole('radio', { name });
+const searchOf = (page: Page) =>
+  page.getByRole('searchbox', { name: 'Buscar alumnos' });
+const listCall = /students\.list/;
+
+/** The call can travel in a batch, so only its own answer changes. */
+const answerWith = (page: Page, answer: Student[]) =>
+  page.route(listCall, async (route) => {
+    const response = await route.fetch();
+    const names = decodeURIComponent(
+      new URL(route.request().url()).pathname.split('/api/trpc/')[1]!,
+    ).split(',');
+    const body = await response.json();
+    body[names.indexOf('students.list')] = {
+      result: { data: { json: answer } },
+    };
+    await route.fulfill({ response, json: body });
+  });
 const menuOf = (page: Page, label: string) =>
   page.getByRole('button', { name: `Acciones de ${label}` });
 
@@ -419,17 +442,22 @@ test('a row shows what the student owes or has', async ({ page }) => {
 test('the list shows its error, its empty state and its rows', async ({
   page,
 }) => {
-  const students = /students\.list/;
   const region = listOf(page);
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route(students, async (route) => {
+  await page.route(listCall, async (route) => {
     await held;
     await route.continue();
   });
   await page.goto('/alumnos');
   await expect(region.getByText('Cargando')).toHaveCount(1);
   await expect(factOf(page, 'Activos')).toHaveText('—');
+  await expect(filtersOf(page).getByRole('radio')).toHaveText([
+    /—/,
+    /—/,
+    /—/,
+    /—/,
+  ]);
   for (const label of [
     'Con deuda',
     'Total por cobrar',
@@ -439,31 +467,20 @@ test('the list shows its error, its empty state and its rows', async ({
     await expect(factOf(page, label)).toHaveText('—');
   release();
   await expect(region.getByRole('row').nth(1)).toBeVisible();
-  await page.unroute(students);
+  await page.unroute(listCall);
 
-  await page.route(students, (route) => route.abort());
+  await page.route(listCall, (route) => route.abort());
   await page.goto('/alumnos');
   await expect(region.getByRole('alert')).toHaveText(
     'Algo salió mal. Probá de nuevo.',
   );
-  await page.unroute(students);
+  await page.unroute(listCall);
   await region.getByRole('button', { name: 'Reintentar' }).click();
   await expect(region.getByRole('row').nth(1)).toBeVisible();
   await expect(region.getByRole('alert')).toHaveCount(0);
   await expect(region).toBeFocused();
 
-  /** The call can travel in a batch, so only its own answer is empty. */
-  await page.route(students, async (route) => {
-    const response = await route.fetch();
-    const names = decodeURIComponent(
-      new URL(route.request().url()).pathname.split('/api/trpc/')[1]!,
-    ).split(',');
-    const body = await response.json();
-    body[names.indexOf('students.list')] = {
-      result: { data: { json: [] } },
-    };
-    await route.fulfill({ response, json: body });
-  });
+  await answerWith(page, []);
   await page.goto('/alumnos');
   await expect(region.getByText('Todavía no hay alumnos.')).toBeVisible();
   await expect(factOf(page, 'Total por cobrar')).toHaveText(money(0));
@@ -536,4 +553,143 @@ for (const colorScheme of themes)
       await dialog.getByRole('button', { name: 'Cancelar' }).click();
       await expect(dialog).toBeHidden();
     }
+  });
+
+test('each filter counts the rows that it shows', async ({ page }) => {
+  const all = await list(page);
+  const conditions: [string, (s: Student) => boolean][] = [
+    ['Todos', () => true],
+    ['Con deuda', (s) => Number(s.debtHours) > 0],
+    [
+      'Sin horas',
+      (s) => s.isActive && Number(s.debtHours) <= 0 && Number(s.balance) === 0,
+    ],
+    ['Inactivos', (s) => !s.isActive],
+  ];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const search of ['', debtorOf(all).lastName]) {
+    await page.goto('/alumnos');
+    await searchOf(page).fill(search);
+    const found = all.filter((s) => matches(fullName(s), search));
+    for (const [name, is] of conditions) {
+      const count = found.filter(is).length;
+      await expect(filterOf(page, name)).toHaveText(
+        new RegExp(`^${name} ${count}$`),
+      );
+      await filterOf(page, name).click();
+      await expect(rowsOf(page)).toHaveCount(count);
+    }
+  }
+});
+
+test('"Back" from a student keeps the search and the filter', async ({
+  page,
+}) => {
+  const debtor = debtorOf(await list(page));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos');
+  await searchOf(page).fill(debtor.lastName);
+  await filterOf(page, 'Con deuda').click();
+  await expect(page).toHaveURL(/filtro=deuda/);
+  const count = (await list(page)).filter(
+    (s) => Number(s.debtHours) > 0 && matches(fullName(s), debtor.lastName),
+  ).length;
+  await expect(rowsOf(page)).toHaveCount(count);
+  const names = await rowsOf(page).allTextContents();
+  await page.getByRole('link', { name: fullName(debtor), exact: true }).click();
+  await expect(page).toHaveURL(`/alumnos/${debtor.id}`);
+  await page.goBack();
+  await expect(searchOf(page)).toHaveValue(debtor.lastName);
+  await expect(filterOf(page, 'Con deuda')).toBeChecked();
+  await expect(rowsOf(page)).toHaveText(names);
+});
+
+test('a typed search replaces its entry and a filter adds one', async ({
+  page,
+}) => {
+  const surname = debtorOf(await list(page)).lastName.slice(0, 3);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/clases');
+  await page.getByRole('link', { name: 'Alumnos', exact: true }).click();
+  const searchOfUrl = () => new URL(page.url()).searchParams.get('buscar');
+  await searchOf(page).pressSequentially(surname);
+  await expect.poll(searchOfUrl).toBe(surname);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/clases$/);
+  await page.goForward();
+  await searchOf(page).fill(surname);
+  await filterOf(page, 'Con deuda').click();
+  await expect(page).toHaveURL(/filtro=deuda/);
+  await page.goBack();
+  await expect(searchOf(page)).toHaveValue(surname);
+  await expect
+    .poll(() => new URL(page.url()).search)
+    .toBe(`?buscar=${surname}`);
+});
+
+test('typing in the middle of a word keeps the caret', async ({ page }) => {
+  await page.goto('/alumnos');
+  const search = searchOf(page);
+  await search.pressSequentially('acua');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('ñ');
+  await expect(search).toHaveValue('acuña');
+  expect(await search.evaluate((e: HTMLInputElement) => e.selectionStart)).toBe(
+    4,
+  );
+});
+
+test('a bad address shows every student', async ({ page }) => {
+  const all = await list(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/alumnos?filtro=zzz');
+  await expect(filterOf(page, 'Todos')).toBeChecked();
+  await expect(rowsOf(page)).toHaveCount(all.length);
+});
+
+test('"Limpiar filtros" brings every row back', async ({ page }) => {
+  const all = await list(page);
+  const search = 'x'.repeat(60);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/alumnos?filtro=inactivos');
+  await searchOf(page).fill(search);
+  await expect(page.getByText(`No hay alumnos con “${search}”.`)).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  expect(
+    (await page.getByRole('heading', { name: 'Alumnos' }).boundingBox())!
+      .height,
+  ).toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: 'Limpiar filtros' }).click();
+  await expect(rowsOf(page)).toHaveCount(all.length);
+  await expect(searchOf(page)).toHaveValue('');
+  await expect(listOf(page)).toBeFocused();
+  expect(new URL(page.url()).search).toBe('');
+
+  await answerWith(page, [all.find((s) => s.isActive)!]);
+  await page.goto('/alumnos?filtro=inactivos');
+  await expect(page.getByText('No hay alumnos en este filtro.')).toBeVisible();
+});
+
+for (const colorScheme of themes)
+  test(`the filtered list passes axe and fits 320 px, ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    const { lastName } = debtorOf(await list(page));
+    for (const width of [1440, 320])
+      for (const query of [
+        'filtro=deuda',
+        `buscar=${lastName}`,
+        'buscar=zzzz',
+      ]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.goto(`/alumnos?${query}`);
+        await expect(
+          query === 'buscar=zzzz'
+            ? page.getByText('No hay alumnos con “zzzz”.')
+            : rowsOf(page).first(),
+        ).toBeVisible();
+        await expectAccessible(page, 'main');
+        await expectNoSidewaysScroll(page);
+      }
   });
