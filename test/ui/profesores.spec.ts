@@ -300,7 +300,7 @@ test('a teacher with only coming classes and one with one given class show "Paga
   await expect(factOf(page, 'Por pagar')).toHaveText('1');
 });
 
-test('"Pagar" is on the rows with unpaid classes, and it opens the teacher', async ({
+test('"Pagar" is on the rows with unpaid classes, and it opens the payment page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -314,9 +314,9 @@ test('"Pagar" is on the rows with unpaid classes, and it opens the teacher', asy
     .poll(() =>
       links.evaluateAll((all) => all.map((a) => a.getAttribute('href'))),
     )
-    .toEqual(payable.map((teacher) => `/profesores/${teacher.id}`));
+    .toEqual(payable.map((teacher) => `/profesores/${teacher.id}/pago`));
   await links.first().click();
-  await expect(page).toHaveURL(`/profesores/${payable[0]!.id}`);
+  await expect(page).toHaveURL(`/profesores/${payable[0]!.id}/pago`);
 });
 
 test('on a phone the payment is in the menu', async ({ page }) => {
@@ -334,7 +334,7 @@ test('on a phone the payment is in the menu', async ({ page }) => {
   await expect(rowOfId(page, payer.id).getByRole('cell')).toHaveCount(2);
   await menuOf(page, fullName(payer)).click();
   await page.getByRole('menuitem', { name: 'Registrar pago' }).click();
-  await expect(page).toHaveURL(`/profesores/${payer.id}`);
+  await expect(page).toHaveURL(`/profesores/${payer.id}/pago`);
 
   const { id, label } = await makeTeacher(page);
   await page.goto('/profesores');
@@ -523,6 +523,27 @@ test('a typed search replaces its entry and a filter adds one', async ({
   await expect
     .poll(() => new URL(page.url()).search)
     .toBe(`?buscar=${surname}`);
+});
+
+test('"Back" with a typed sheet asks, and keeps or drops the text', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/clases');
+  await page.getByRole('link', { name: 'Profesores', exact: true }).click();
+  await page.getByRole('button', { name: 'Agregar profesor' }).click();
+  const surname = page.getByRole('textbox', { name: 'Apellido' });
+  await surname.fill('Prueba');
+  await page.goBack();
+  const asking = page.getByRole('alertdialog');
+  await expect(asking).toContainText('Lo que escribiste no se guardó.');
+  await asking.getByRole('button', { name: 'Seguir editando' }).click();
+  await expect(asking).toBeHidden();
+  await expect(surname).toHaveValue('Prueba');
+  await expect(page).toHaveURL(/\/profesores$/);
+  await page.goBack();
+  await asking.getByRole('button', { name: 'Descartar cambios' }).click();
+  await expect(page).toHaveURL(/\/clases$/);
 });
 
 test('a bad address shows every teacher', async ({ page }) => {

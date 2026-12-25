@@ -37,7 +37,7 @@ const fields = [
 /** The dialogs that the menu of a teacher can open. */
 export type TeacherDialog = 'edit' | 'delete';
 
-/** The "⋯" menu of a teacher. "Registrar pago" opens the page of the teacher, so the page itself has `isPage` and leaves it out. "Editar" and "Eliminar" open a dialog through `onOpen`. */
+/** The "⋯" menu of a teacher. "Registrar pago" opens the payment page, so the page of the teacher has `isPage` and leaves it out. "Editar" and "Eliminar" open a dialog through `onOpen`. */
 export function TeacherMenu({
   teacher,
   isPage,
@@ -60,7 +60,7 @@ export function TeacherMenu({
               icon: <Banknote aria-hidden />,
               onSelect: () =>
                 void navigate({
-                  to: '/profesores/$id',
+                  to: '/profesores/$id/pago',
                   params: { id: teacher.id },
                 }),
               reason: unpaidReason(teacher),

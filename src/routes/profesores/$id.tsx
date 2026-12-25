@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import type { inferRouterOutputs } from '@trpc/server';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { z } from 'zod';
 import { monthSearch } from '../../month.ts';
 import { AddClass } from '../../components/add-class.tsx';
+import { ButtonLink } from '../../components/button-link.tsx';
 import {
   MonthHistory,
   type HistoryRow,
@@ -19,10 +20,11 @@ import {
   DeleteTeacher,
   TeacherMenu,
   TeacherSheet,
+  unpaidReason,
   type Teacher,
   type TeacherDialog,
 } from '../../components/teacher-actions.tsx';
-import { AddTeacherPayment } from '../../components/teacher-payments.tsx';
+import { Button } from '../../components/ui/button.tsx';
 import {
   UndoButton,
   UndoTeacherPayment,
@@ -131,6 +133,33 @@ function TeacherHistory({ teacher }: { teacher: Teacher }) {
   );
 }
 
+/** A link to the payment page. It is a button that is off, with its reason, when no class is unpaid. */
+function PayTeacher({ teacher }: { teacher: Teacher }) {
+  const reasonId = useId();
+  const reason = unpaidReason(teacher);
+  if (!reason)
+    return (
+      <ButtonLink to="/profesores/$id/pago" params={{ id: teacher.id }}>
+        Registrar pago
+      </ButtonLink>
+    );
+  return (
+    <>
+      <Button disabled aria-describedby={reasonId}>
+        Registrar pago
+      </Button>
+      <p
+        data-reason
+        id={reasonId}
+        role="status"
+        className="text-sm text-muted-foreground"
+      >
+        {reason}
+      </p>
+    </>
+  );
+}
+
 /** What is owed for the classes that are given, and below it what the coming classes will add. */
 function Account({ teacher }: { teacher: Teacher }) {
   return (
@@ -206,7 +235,7 @@ function TeacherPageContent({ id }: { id: string }) {
         }
         actions={
           <>
-            <AddTeacherPayment teacher={teacher} />
+            <PayTeacher teacher={teacher} />
             <AddClass
               teacher={teacher}
               variant="outline"

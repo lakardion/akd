@@ -1,6 +1,5 @@
-import { useBlocker } from '@tanstack/react-router';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { ConfirmDialog } from './confirm-dialog.tsx';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { DiscardDialog, useLeaveCheck } from './discard-changes.tsx';
 import { ErrorText } from './states.tsx';
 import { Button } from './ui/button.tsx';
 import {
@@ -59,16 +58,11 @@ export function FormSheet({
 }) {
   const [isAsking, setIsAsking] = useState(false);
   const isGuarded = isDirty || isPending;
-  const { status, proceed, reset } = useBlocker({
-    shouldBlockFn: () => true,
-    disabled: !open || !isGuarded,
-    enableBeforeUnload: false,
-    withResolver: true,
+  const { isBlocked, proceed, reset } = useLeaveCheck({
+    isDirty,
+    isPending,
+    disabled: !open,
   });
-  /** "Back" during a save does nothing. */
-  useEffect(() => {
-    if (status === 'blocked' && isPending) reset();
-  }, [status, isPending, reset]);
 
   const leave = () => {
     if (isPending) return;
@@ -121,15 +115,12 @@ export function FormSheet({
             </div>
           </SheetFooter>
         </form>
-        <ConfirmDialog
-          open={isAsking || (status === 'blocked' && !isPending)}
+        <DiscardDialog
+          open={isAsking || isBlocked}
           onClose={() => {
             setIsAsking(false);
             reset?.();
           }}
-          title="¿Descartar los cambios?"
-          confirm="Descartar cambios"
-          cancel="Seguir editando"
           onConfirm={() => {
             setIsAsking(false);
             proceed?.();
@@ -137,7 +128,7 @@ export function FormSheet({
           }}
         >
           Lo que escribiste no se guardó.
-        </ConfirmDialog>
+        </DiscardDialog>
       </SheetContent>
     </Sheet>
   );
