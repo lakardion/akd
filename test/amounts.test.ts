@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hours, price, rate, typed } from '../src/amounts.ts';
+import { asTyped, hours, price, rate, typed } from '../src/amounts.ts';
 
 test('a typed amount can have a comma and spaces', () => {
   assert.equal(typed(price).parse(' 1500,5 '), '1500.5');
@@ -25,4 +25,17 @@ test('a typed amount shows a Spanish text when it is refused', () => {
       text(value),
       'Escribí un número válido, con hasta 2 decimales',
     );
+});
+
+test('an empty amount can have its own text', () => {
+  const text = (missing?: string) =>
+    typed(hours, missing).safeParse(' ').error?.issues[0]?.message;
+  assert.equal(text('Escribí la duración.'), 'Escribí la duración.');
+  assert.equal(text(), 'Requerido');
+});
+
+test('a stored amount shows as a person would type it', () => {
+  assert.equal(asTyped('1.50'), '1,5');
+  assert.equal(asTyped('21350.50'), '21350,5');
+  assert.equal(asTyped('8.00'), '8');
 });

@@ -10,9 +10,34 @@ failOnPageFailures();
 const classesOf = async (page: Page, teacherId: string) =>
   (await read(page, 'classSessions.list', { teacherId })).classSessions;
 
+/** The student has 1 h, so a class of 2 h leaves a debt of 1 h. */
+const buyOneHour = async (page: Page, studentId: string) => {
+  const [studentRate] = (
+    await read(page, 'rates.hourRates', {
+      type: 'STUDENT',
+    })
+  ).filter((row: { rate: string }) => Number(row.rate) > 0);
+  await post(
+    page,
+    'payments.create',
+    {
+      studentId: studentId,
+      date: new Date().toISOString(),
+      paymentMethod: 'CASH',
+      purchase: { hourRateId: studentRate.id, hours: '1' },
+    },
+    ['date'],
+  );
+};
+
 test('a new class with a debt is saved on the Argentine hour', async ({
   page,
 }) => {
+  let sent = 0;
+  page.on(
+    'request',
+    (request) => /classSessions\.create/.test(request.url()) && sent++,
+  );
   const student = await makeStudent(page);
   const teacher = await makeTeacher(page);
   await page.goto('/clases');
@@ -30,6 +55,9 @@ test('a new class with a debt is saved on the Argentine hour', async ({
   await expect(debt).toHaveAccessibleName(
     `Precio por hora de la deuda de ${student.label} (1.50 h)`,
   );
+  await dialog.locator('button[type=submit]').click();
+  await expect(debt).toHaveAccessibleDescription('Escribí el precio por hora.');
+  expect(sent).toBe(0);
   await debt.fill('1000');
   await dialog.locator('button[type=submit]').click();
   await expect(dialog).toBeHidden();
@@ -47,22 +75,7 @@ test('an edit gives hours back and keeps an inactive price', async ({
 }) => {
   const student = await makeStudent(page);
   const teacher = await makeTeacher(page);
-  const [studentRate] = (
-    await read(page, 'rates.hourRates', {
-      type: 'STUDENT',
-    })
-  ).filter((row: { rate: string }) => Number(row.rate) > 0);
-  await post(
-    page,
-    'payments.create',
-    {
-      studentId: student.id,
-      date: new Date().toISOString(),
-      paymentMethod: 'CASH',
-      purchase: { hourRateId: studentRate.id, hours: '1' },
-    },
-    ['date'],
-  );
+  await buyOneHour(page, student.id);
   const description = `Precio ${teacher.lastName}`;
   const { result } = await (
     await post(page, 'rates.createHourRate', {
@@ -95,6 +108,7 @@ test('an edit gives hours back and keeps an inactive price', async ({
     .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Hora', { exact: true })).toHaveValue('21:30');
+  await expect(dialog.getByLabel('Horas', { exact: true })).toHaveValue('2');
   await expect(
     dialog.getByRole('button', { name: /05\/03\/2099/ }),
   ).toBeVisible();
@@ -132,4 +146,44 @@ test('an edit gives hours back and keeps an inactive price', async ({
   expect(
     Number((await read(page, 'students.single', { id: student.id })).balance),
   ).toBe(0.5);
+});
+
+test('a save while the debts load is not dropped', async ({ page }) => {
+  let sent = 0;
+  page.on(
+    'request',
+    (request) => /classSessions\.create/.test(request.url()) && sent++,
+  );
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  await buyOneHour(page, student.id);
+  await page.goto('/clases');
+  await page.getByRole('button', { name: 'Agregar clase' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Profesor', { exact: true }).fill(teacher.lastName);
+  await dialog.getByRole('option', { name: teacher.label }).click();
+  await dialog.getByLabel('Precio del profesor').selectOption({ index: 1 });
+  await dialog.getByLabel('Horas', { exact: true }).fill('2');
+  await dialog.getByLabel('Alumnos').fill(student.lastName);
+  await dialog.getByRole('option', { name: student.label }).click();
+  await expect(
+    dialog.getByLabel(/^Precio por hora de la deuda de/),
+  ).toBeVisible();
+
+  const held: (() => Promise<void>)[] = [];
+  const preview = /classSessions\.preview/;
+  await page.route(preview, (route) => {
+    held.push(() => route.continue());
+  });
+  await dialog.getByLabel('Horas', { exact: true }).fill('1');
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await dialog.locator('button[type=submit]').click();
+  await expect.poll(() => sent).toBe(1);
+  for (const release of held) await release();
+  await expect(dialog).toBeHidden();
+  expect(sent).toBe(1);
+
+  const [row, ...others] = await classesOf(page, teacher.id);
+  expect(others).toEqual([]);
+  expect(row.hours).toBe('1.00');
 });

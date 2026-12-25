@@ -62,9 +62,10 @@ test('an edit starts with the day and the hour in Argentina', () => {
     date: saved.date,
     teacherId: bo.id,
     teacherRateId: 'rate-1',
-    hours: '1.50',
+    hours: '1.5',
     students: [{ studentId: ana.id }],
   });
+  assert.equal(values.hours, '1,5');
 });
 
 test('a copy starts one week later, with the same teacher, price and students', () => {
@@ -93,4 +94,24 @@ test('with no day or no teacher the facts are refused', () => {
     classFacts.safeParse({ ...values, teacher: null }).success,
     false,
   );
+});
+
+test('an empty new form is refused with a text for each field', () => {
+  const values = {
+    ...startValues({ type: 'new' }),
+    day: '',
+    time: '',
+  };
+  const result = classFacts.safeParse(values);
+  assert.ok(!result.success);
+  const texts = Object.fromEntries(
+    result.error.issues.map((issue) => [issue.path[0], issue.message]),
+  );
+  assert.deepEqual(texts, {
+    day: 'Elegí una fecha.',
+    time: 'Escribí la hora.',
+    teacher: 'Elegí un profesor.',
+    teacherRateId: 'Elegí un precio.',
+    hours: 'Escribí la duración.',
+  });
 });
