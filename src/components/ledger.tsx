@@ -1,6 +1,7 @@
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { bodyCell, headCell } from './person-list.tsx';
+import { Money } from './values.tsx';
 
 export type Column<T> = {
   /** Unique in its table. */
@@ -8,18 +9,65 @@ export type Column<T> = {
   /** For the head and the cells. Below `lg` it also gives the place on the card. */
   className?: string;
   cell: (row: T) => ReactNode;
+  /** Keeps the head for screen readers only. */
+  isHeadHidden?: boolean;
+  /** The cell of this column in the band of a group. */
+  subtotal?: (rows: T[]) => ReactNode;
 };
 
-/** A table of rows with a name in the first column. Below `lg` each row is a card. */
+export type Group<T> = { title: string; note: string; rows: T[] };
+
+/** The classes of a cell of a row and of a band. */
+const cellClass = (className?: string) =>
+  cn(
+    bodyCell,
+    'lg:h-11 lg:px-2 lg:py-1.5 lg:first:pl-6 lg:last:pr-6',
+    className,
+  );
+
+/** Strip of totals above a table. An item without a value shows a dash. */
+export function LedgerTotals({
+  items,
+}: {
+  items: { label: string; value?: number; note?: string }[];
+}) {
+  return (
+    <dl className="grid grid-cols-2 border-b lg:flex">
+      {items.map(({ label, value, note }, i) => (
+        <div
+          key={label}
+          className={cn(
+            'px-4 py-3 lg:min-w-56 lg:px-6',
+            i === 0 && 'max-lg:col-span-2',
+            i > 0 && 'max-lg:border-t lg:border-l',
+            i === 1 && 'lg:border-l-axis',
+            i > 1 && 'max-lg:border-l',
+          )}
+        >
+          <dt className="text-sm text-muted-foreground">{label}</dt>
+          <dd className="text-xl font-bold max-[22rem]:text-lg">
+            <Money value={value} />
+          </dd>
+          {note && <dd className="text-sm text-muted-foreground">{note}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A table of rows with a name in the first column, in groups with a band each. Below `lg` each row is a card. */
 export function Ledger<T extends { id: string }>({
   caption,
   columns,
-  rows,
+  groups,
 }: {
   caption: string;
   columns: Column<T>[];
-  rows: T[];
+  groups: Group<T>[];
 }) {
+  /** The title of a band spans the columns before the first subtotal. */
+  const found = columns.findIndex((column) => column.subtotal);
+  const bandSpan = found === -1 ? columns.length : found;
   return (
     <table
       role="table"
@@ -28,7 +76,7 @@ export function Ledger<T extends { id: string }>({
       <caption className="sr-only">{caption}</caption>
       <thead role="rowgroup" className="hidden lg:table-header-group">
         <tr role="row">
-          {columns.map(({ head, className }) => (
+          {columns.map(({ head, className, isHeadHidden }) => (
             <th
               key={head}
               role="columnheader"
@@ -38,42 +86,93 @@ export function Ledger<T extends { id: string }>({
                 className,
               )}
             >
-              {head}
+              {isHeadHidden ? <span className="sr-only">{head}</span> : head}
             </th>
           ))}
         </tr>
       </thead>
-      <tbody role="rowgroup" className="block lg:table-row-group">
-        {rows.map((row) => (
-          <tr
-            key={row.id}
-            role="row"
-            className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b px-4 py-2.5 hover:bg-accent lg:table-row lg:p-0"
-          >
-            {columns.map(({ head, className, cell }, i) => {
-              const cellClass = cn(
-                bodyCell,
-                'lg:h-11 lg:px-2 lg:py-1.5 lg:first:pl-6 lg:last:pr-6',
-                className,
-              );
-              return i === 0 ? (
+      {groups
+        .filter((group) => group.rows.length > 0)
+        .map(({ title, note, rows }, g) => {
+          const rule = g > 0 && 'lg:border-t lg:border-t-axis';
+          return (
+            <tbody
+              key={title}
+              role="rowgroup"
+              className="block lg:table-row-group"
+            >
+              <tr
+                role="row"
+                className={cn(
+                  'block border-b bg-accent px-4 py-2.5 font-bold lg:table-row lg:p-0',
+                  g > 0 && 'border-t border-t-axis',
+                )}
+              >
                 <th
-                  key={head}
-                  scope="row"
+                  scope="rowgroup"
                   role="rowheader"
-                  className={cn(cellClass, 'text-left font-normal')}
+                  colSpan={bandSpan}
+                  className={cn(
+                    cellClass(),
+                    'flex flex-wrap items-baseline justify-between gap-x-3 text-left lg:table-cell',
+                    rule,
+                  )}
                 >
-                  {cell(row)}
+                  {title}{' '}
+                  <span className="text-sm font-normal text-muted-foreground lg:ml-3">
+                    {note}
+                  </span>
                 </th>
-              ) : (
-                <td key={head} role="cell" className={cellClass}>
-                  {cell(row)}
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
+                {columns
+                  .slice(bandSpan)
+                  .map(({ head, className, subtotal }) => (
+                    <td
+                      key={head}
+                      role="cell"
+                      className={cn(
+                        cellClass(className),
+                        rule,
+                        'max-lg:hidden',
+                      )}
+                    >
+                      {subtotal?.(rows)}
+                    </td>
+                  ))}
+              </tr>
+              {rows.map((row) => (
+                <tr
+                  key={row.id}
+                  role="row"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b px-4 py-2.5 hover:bg-accent lg:table-row lg:p-0"
+                >
+                  {columns.map(({ head, className, cell }, i) =>
+                    i === 0 ? (
+                      <th
+                        key={head}
+                        scope="row"
+                        role="rowheader"
+                        className={cn(
+                          cellClass(className),
+                          'text-left font-normal',
+                        )}
+                      >
+                        {cell(row)}
+                      </th>
+                    ) : (
+                      <td
+                        key={head}
+                        role="cell"
+                        className={cellClass(className)}
+                      >
+                        {cell(row)}
+                      </td>
+                    ),
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          );
+        })}
     </table>
   );
 }

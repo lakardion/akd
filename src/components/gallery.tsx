@@ -14,7 +14,7 @@ import { ConfirmDialog } from './confirm-dialog.tsx';
 import { DateSteps } from './date-steps.tsx';
 import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
-import { Ledger, type Column } from './ledger.tsx';
+import { Ledger, LedgerTotals, type Column } from './ledger.tsx';
 import { MonthHistory } from './month-history.tsx';
 import { MonthPicker } from './month-picker.tsx';
 import { PageHeader } from './page-header.tsx';
@@ -406,6 +406,9 @@ const ledgerColumns: Column<(typeof ledgerRows)[number]>[] = [
     head: 'Debe',
     className: 'lg:w-40 text-right',
     cell: (row) => <Money value={row.amount} />,
+    subtotal: (rows) => (
+      <Money value={rows.reduce((total, row) => total + row.amount, 0)} />
+    ),
   },
 ];
 const ledgerRows = [
@@ -612,10 +615,28 @@ export function Gallery() {
         <ListParts />
         <HistoryDemo />
         <div className="w-full">
+          <LedgerTotals
+            items={[
+              { label: 'Total por cobrar', value: 60000, note: '2 alumnos' },
+              { label: 'De clases dadas', value: 48000 },
+              { label: 'De clases futuras', value: 12000 },
+            ]}
+          />
           <Ledger
             caption="Alumnos con deuda"
             columns={ledgerColumns}
-            rows={ledgerRows}
+            groups={[
+              {
+                title: 'Deben desde antes de diciembre',
+                note: '1 alumno',
+                rows: ledgerRows.slice(0, 1),
+              },
+              {
+                title: 'Deben desde diciembre',
+                note: '1 alumno',
+                rows: ledgerRows.slice(1),
+              },
+            ]}
           />
         </div>
         <SummaryStrip>
