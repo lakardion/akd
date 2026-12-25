@@ -1,5 +1,5 @@
 import { AxeBuilder } from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page, type Response } from '@playwright/test';
 
 export const themes = ['light', 'dark'] as const;
 
@@ -53,4 +53,28 @@ export async function expectNoSidewaysScroll(page: Page) {
       );
   });
   expect(tooWide).toEqual([]);
+}
+
+/**
+ * A page error or a failed API call fails the test, even when the page still looks right. `isExpected` names a response that a test refuses on purpose.
+ */
+export function failOnPageFailures(
+  isExpected?: (response: Response) => boolean,
+) {
+  let failures: string[] = [];
+  test.beforeEach(({ page }) => {
+    failures = [];
+    page.on('pageerror', (error) => failures.push(`error ${error.message}`));
+    page.on('response', (response) => {
+      if (
+        response.url().includes('/api/trpc') &&
+        response.status() >= 400 &&
+        !isExpected?.(response)
+      )
+        failures.push(`${response.status()} ${response.url()}`);
+    });
+  });
+  test.afterEach(() => {
+    expect(failures).toEqual([]);
+  });
 }

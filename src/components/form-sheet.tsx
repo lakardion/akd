@@ -21,6 +21,8 @@ export function FormSheet({
   title,
   isDirty,
   isPending,
+  canSave = true,
+  onClosed,
   error,
   total,
   submit,
@@ -32,6 +34,10 @@ export function FormSheet({
   title: string;
   isDirty: boolean;
   isPending: boolean;
+  /** `false` turns off only the save button, and Enter with it. */
+  canSave?: boolean;
+  /** Runs after the sheet faded out, so a caller can unmount a form with fresh fields next time. */
+  onClosed?: () => void;
   /** The refusal of the last save. */
   error?: string;
   /** Stays in view at the left of the buttons. */
@@ -65,6 +71,7 @@ export function FormSheet({
       open={open}
       dismissible={!isGuarded}
       onDismissAttempt={leave}
+      onOpenChangeComplete={(next) => !next && onClosed?.()}
       onOpenChange={(next, details) => {
         if (next) return;
         if (isGuarded) details.cancel();
@@ -104,7 +111,7 @@ export function FormSheet({
               <Button variant="outline" disabled={isPending} onClick={leave}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={isPending}>
+              <Button type="submit" disabled={isPending || !canSave}>
                 {submit}
               </Button>
             </div>

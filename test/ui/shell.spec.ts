@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectAccessible, expectNoSidewaysScroll, themes } from './checks.ts';
+import {
+  expectAccessible,
+  expectNoSidewaysScroll,
+  failOnPageFailures,
+  themes,
+} from './checks.ts';
 
 const desktop = { width: 1440, height: 900 };
 const phone = { width: 375, height: 700 };
@@ -31,19 +36,7 @@ async function open(page: Page, path: string) {
   if (path !== '/componentes') await expectLoaded(page);
 }
 
-/** A page error or a failed API call fails the test, even when the page still looks right. */
-let failures: string[] = [];
-test.beforeEach(({ page }) => {
-  failures = [];
-  page.on('pageerror', (error) => failures.push(`error ${error.message}`));
-  page.on('response', (response) => {
-    if (response.url().includes('/api/trpc') && response.status() >= 400)
-      failures.push(`${response.status()} ${response.url()}`);
-  });
-});
-test.afterEach(() => {
-  expect(failures).toEqual([]);
-});
+failOnPageFailures();
 
 for (const [path, title] of Object.entries(titles))
   test(`${path} has one heading, its title and no sideways scroll`, async ({

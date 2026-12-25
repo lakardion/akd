@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { hours, typed } from '../amounts.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { PillButton } from './button.tsx';
+import { owes } from './charge-sheet.tsx';
 import { Input } from './form/input.tsx';
 import { Select } from './form/select.tsx';
 import { Modal } from './modal.tsx';
@@ -133,62 +134,22 @@ function HoursPayment({
   );
 }
 
-function DebtPayment({
-  studentId,
-  onClose,
-}: {
-  studentId: string;
-  onClose: () => void;
-}) {
-  const pay = useMutation(trpc.payments.payDebtTotal.mutationOptions());
-  /** The page can hold an old debt, so the total shows after a fresh answer. */
-  const student = useQuery(
-    trpc.students.single.queryOptions({ id: studentId }, { gcTime: 0 }),
-  );
-  return (
-    <PaymentForm
-      total={
-        student.isSuccess && !student.isFetching
-          ? student.data.debtAmount
-          : undefined
-      }
-      error={errorText(student.error ?? pay.error)}
-      isPending={pay.isPending || student.isFetching}
-      onSave={(payment) => {
-        /** A failed answer leaves only the old debt of the page: ask again, save nothing. */
-        if (!student.isSuccess) {
-          void student.refetch();
-          return;
-        }
-        pay.mutate({ ...payment, studentId }, { onSuccess: onClose });
-      }}
-      onClose={onClose}
-    />
-  );
-}
-
-/** The button for a payment, with its dialog. A debt is paid before new hours. */
+/** The button for new hours, with its dialog. It hides its button while a debt is open. */
 export function AddPayment({
   student,
 }: {
   student: { id: string; debtHours: string };
 }) {
-  /** It stays the same while the dialog is open: the save itself changes the debt. */
-  const [dialog, setDialog] = useState<'debt' | 'hours'>();
-  /** A small debt can cost `0.00`, so read its hours. */
-  const next = Number(student.debtHours) > 0 ? 'debt' : 'hours';
-  const titles = { debt: 'Pagar deuda', hours: 'Agregar pago' };
-  const close = () => setDialog(undefined);
+  const [isOpen, setIsOpen] = useState(false);
+  const close = () => setIsOpen(false);
   return (
     <>
-      <PillButton onClick={() => setDialog(next)}>{titles[next]}</PillButton>
-      {dialog && (
-        <Modal title={titles[dialog]} onClose={close}>
-          {dialog === 'debt' ? (
-            <DebtPayment studentId={student.id} onClose={close} />
-          ) : (
-            <HoursPayment studentId={student.id} onClose={close} />
-          )}
+      {!owes(student) && (
+        <PillButton onClick={() => setIsOpen(true)}>Agregar pago</PillButton>
+      )}
+      {isOpen && (
+        <Modal title="Agregar pago" onClose={close}>
+          <HoursPayment studentId={student.id} onClose={close} />
         </Modal>
       )}
     </>
