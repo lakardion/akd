@@ -1,11 +1,13 @@
 import { Pencil, Trash2, UserX } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { instant } from '../format.ts';
+import { instant, isoDay, thisMonth, type Method } from '../format.ts';
 import { getTheme, setTheme, type Theme } from '../theme.ts';
 import { ActionsMenu } from './actions-menu.tsx';
 import { ButtonLink } from './button-link.tsx';
 import { ConfirmDialog } from './confirm-dialog.tsx';
+import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
+import { MonthPicker } from './month-picker.tsx';
 import {
   Bone,
   EmptyState,
@@ -22,6 +24,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from './ui/dialog.tsx';
+import { Checkbox } from './ui/checkbox.tsx';
+import { Label } from './ui/label.tsx';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from './ui/popover.tsx';
+import { RadioGroup, RadioGroupItem } from './ui/radio-group.tsx';
+import { Separator } from './ui/separator.tsx';
 import { toast } from './ui/toast.tsx';
 import { DateText, DebtMark, Hours, Money, PersonName } from './values.tsx';
 
@@ -106,6 +118,117 @@ function SheetDemo() {
           {isInvalid && 'Escribí el apellido.'}
         </ErrorText>
       </FormSheet>
+    </>
+  );
+}
+
+function FieldsDemo() {
+  const empty = {
+    day: isoDay(),
+    time: '08:00',
+    hours: '',
+    price: '',
+    method: 'CASH' as Method,
+  };
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState(empty);
+  const [isSent, setIsSent] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const set = (change: Partial<typeof empty>) => {
+    setValues((old) => ({ ...old, ...change }));
+    setIsDirty(true);
+  };
+  const { day, time, hours, price, method } = values;
+  const need = (value: unknown, text: string) =>
+    isSent && !value ? text : undefined;
+  const close = () => {
+    setOpen(false);
+    setValues(empty);
+    setIsSent(false);
+    setIsDirty(false);
+  };
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Abrir campos</Button>
+      <FormSheet
+        open={open}
+        onClose={close}
+        title="Campos"
+        isDirty={isDirty}
+        isPending={false}
+        submit="Guardar campos"
+        onSubmit={() => {
+          setIsSent(true);
+          if (!day || !time || !hours || !price) return;
+          close();
+          toast.success([day, time, hours, price, method].join(', '));
+        }}
+      >
+        <DayField
+          label="Fecha"
+          value={day}
+          onChange={(day) => set({ day })}
+          error={need(day, 'Elegí una fecha.')}
+        />
+        <TextField
+          label="Hora de inicio"
+          type="time"
+          value={time}
+          onChange={(event) => set({ time: event.target.value })}
+          error={need(time, 'Escribí la hora.')}
+        />
+        <TextField
+          label="Duración (h)"
+          inputMode="decimal"
+          value={hours}
+          onChange={(event) => set({ hours: event.target.value })}
+          error={need(hours, 'Escribí la duración.')}
+        />
+        <ListField
+          label="Precio por hora"
+          value={price}
+          onChange={(event) => set({ price: event.target.value })}
+          error={need(price, 'Elegí un precio.')}
+        >
+          <option value="">Elegí un precio</option>
+          <option>Individual</option>
+          <option>Grupal</option>
+        </ListField>
+        <MethodField value={method} onChange={(method) => set({ method })} />
+      </FormSheet>
+    </>
+  );
+}
+
+function ChoicesDemo() {
+  const [month, setMonth] = useState(thisMonth);
+  return (
+    <>
+      <MonthPicker value={month} onChange={setMonth} />
+      <Separator />
+      <Label>
+        <Checkbox defaultChecked /> Clase del 24/12
+      </Label>
+      <Label>
+        <Checkbox disabled /> Clase ya pagada
+      </Label>
+      <RadioGroup defaultValue="pack" aria-label="Qué compra">
+        <Label>
+          <RadioGroupItem value="pack" /> Paquete de 8 h
+        </Label>
+        <Label>
+          <RadioGroupItem value="hour" /> Por hora
+        </Label>
+      </RadioGroup>
+      <Popover>
+        <PopoverTrigger render={<Button variant="outline" />}>
+          Abrir ventana
+        </PopoverTrigger>
+        <PopoverContent>
+          <PopoverTitle>Precio por hora</PopoverTitle>
+          Vale para las clases nuevas.
+        </PopoverContent>
+      </Popover>
     </>
   );
 }
@@ -240,6 +363,10 @@ export function Gallery() {
         </Dialog>
         <ConfirmDemo refuse={false}>Eliminar alumno</ConfirmDemo>
         <ConfirmDemo refuse>Eliminar con error</ConfirmDemo>
+      </Part>
+      <Part title="Campos">
+        <FieldsDemo />
+        <ChoicesDemo />
       </Part>
       <Part title="Avisos">
         <Button

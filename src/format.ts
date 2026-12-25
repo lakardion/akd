@@ -96,6 +96,10 @@ export const addMonths = (month: string, by: number) => {
 export const fullName = (person: { name: string; lastName: string }) =>
   `${person.lastName} ${person.name}`;
 
+/** How a payment was made. */
+export const methodLabels = { CASH: 'Efectivo', TRANSFER: 'Transferencia' };
+export type Method = keyof typeof methodLabels;
+
 /** The words of a text in lowercase and with no accents. */
 export const words = (text: string) =>
   text
