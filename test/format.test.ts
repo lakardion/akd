@@ -33,6 +33,19 @@ inZones('weekdayName gives the day of Argentina', () => {
   );
 });
 
+inZones('ageText counts the days of Argentina', () => {
+  assert.equal(
+    format.ageText(new Date('2026-10-29T15:00:00Z')),
+    'hace 56 días',
+  );
+  assert.equal(format.ageText(new Date('2026-12-24T02:30:00Z')), 'hace 1 día');
+  assert.equal(format.ageText(new Date('2026-12-24T11:00:00Z')), undefined);
+  assert.equal(
+    format.ageText(new Date('2026-12-24T13:00:00Z')),
+    'clase futura',
+  );
+});
+
 inZones('money and hours use Argentine numbers', () => {
   assert.equal(format.money(0), `$${nbsp}0,00`);
   assert.equal(format.money('1000'), `$${nbsp}1.000,00`);

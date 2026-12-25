@@ -51,11 +51,18 @@ export const DebtMark = ({
   hideWord,
 }: {
   children?: ReactNode;
-  /** Only when a label next to it says that this is a debt. */
-  hideWord?: boolean;
+  /** Only when a label next to it says that this is a debt. `'lg'` hides it from `lg` up, where a head says it. */
+  hideWord?: boolean | 'lg';
 }) => (
   <span className="inline-block bg-debt px-1.5 font-bold whitespace-nowrap text-debt-foreground">
-    <span className={hideWord ? 'sr-only' : undefined}>Debe </span>
+    <span
+      className={cn(
+        hideWord === true && 'sr-only',
+        hideWord === 'lg' && 'lg:sr-only',
+      )}
+    >
+      Debe{' '}
+    </span>
     {children}
   </span>
 );

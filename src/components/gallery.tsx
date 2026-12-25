@@ -14,6 +14,7 @@ import { ConfirmDialog } from './confirm-dialog.tsx';
 import { DateSteps } from './date-steps.tsx';
 import { DayField, ListField, MethodField, TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
+import { Ledger, type Column } from './ledger.tsx';
 import { MonthHistory } from './month-history.tsx';
 import { MonthPicker } from './month-picker.tsx';
 import { PageHeader } from './page-header.tsx';
@@ -394,6 +395,34 @@ function HistoryDemo() {
   );
 }
 
+const ledgerColumns: Column<(typeof ledgerRows)[number]>[] = [
+  { head: 'Alumno', cell: (row) => row.name },
+  {
+    head: 'Desde',
+    className: 'lg:w-32',
+    cell: (row) => <DateText date={row.since} />,
+  },
+  {
+    head: 'Debe',
+    className: 'lg:w-40 text-right',
+    cell: (row) => <Money value={row.amount} />,
+  },
+];
+const ledgerRows = [
+  {
+    id: 'a',
+    name: 'Acuña Abril',
+    since: instant('2026-10-22', '15:00'),
+    amount: 48000,
+  },
+  {
+    id: 'b',
+    name: 'Benavídez Clara',
+    since: instant('2026-12-01', '15:00'),
+    amount: 12000,
+  },
+];
+
 function ConfirmDemo({
   refuse,
   children,
@@ -582,6 +611,13 @@ export function Gallery() {
       <Part title="Estados">
         <ListParts />
         <HistoryDemo />
+        <div className="w-full">
+          <Ledger
+            caption="Alumnos con deuda"
+            columns={ledgerColumns}
+            rows={ledgerRows}
+          />
+        </div>
         <SummaryStrip>
           <Fact label="Activos">24</Fact>
           <Fact
