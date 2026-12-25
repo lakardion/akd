@@ -16,6 +16,23 @@ export const headCell =
 /** The classes of a body cell. Below `lg` the row is a card and has no cell borders. */
 export const bodyCell = 'lg:border-b lg:align-middle';
 
+/** A text button whose press area covers the nearest `relative` parent. */
+export const RowButton = ({
+  onClick,
+  children,
+}: {
+  onClick: () => void;
+  children: ReactNode;
+}) => (
+  <button
+    type="button"
+    className="text-left underline-offset-4 after:absolute after:inset-0 hover:underline"
+    onClick={onClick}
+  >
+    {children}
+  </button>
+);
+
 /** The rows of a people table while they load. */
 export const ListSkeleton = () => (
   <Skeleton>

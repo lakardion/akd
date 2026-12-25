@@ -18,6 +18,7 @@ import {
   PersonMissing,
   PersonPagePending,
 } from '../../components/person-page-states.tsx';
+import { ClassDetail } from '../../components/class-detail.tsx';
 import { NextClasses, PersonPage } from '../../components/person-page.tsx';
 import { Bone, ErrorState, Skeleton } from '../../components/states.tsx';
 import {
@@ -46,7 +47,13 @@ type Payment = Extract<
   { type: 'payment' }
 >;
 
-function StudentHistory({ student }: { student: StudentRow }) {
+function StudentHistory({
+  student,
+  onOpenClass,
+}: {
+  student: StudentRow;
+  onOpenClass: (id: string) => void;
+}) {
   const { mes: month = thisMonth() } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [undoing, setUndoing] = useState<Payment>();
@@ -105,6 +112,7 @@ function StudentHistory({ student }: { student: StudentRow }) {
             date: entry.date,
             isComing: !entry.isGiven,
             title: `Clase con ${fullName({ name: entry.teacherName, lastName: entry.teacherLastName })}`,
+            onOpen: () => onOpenClass(entry.id),
             detail: times(entry.date, entry.hours),
             left: (
               <>
@@ -216,6 +224,7 @@ function OwedList({ studentId, isOff }: { studentId: string; isOff: boolean }) {
  */
 function Student({ id }: { id: string }) {
   const [open, setOpen] = useState<StudentDialog>();
+  const [classId, setClassId] = useState<string>();
   const navigate = Route.useNavigate();
   const close = (type: StudentDialog) => () =>
     setOpen((now) => (now === type ? undefined : now));
@@ -293,11 +302,24 @@ function Student({ id }: { id: string }) {
             {owes(student) && (
               <OwedList studentId={student.id} isOff={open === 'charge'} />
             )}
-            <NextClasses person={{ studentId: student.id }} />
+            <NextClasses
+              person={{ studentId: student.id }}
+              onOpen={setClassId}
+            />
           </>
         }
-        history={<StudentHistory student={student} />}
+        history={<StudentHistory student={student} onOpenClass={setClassId} />}
       />
+      {classId && (
+        <ClassDetail
+          key={classId}
+          id={classId}
+          /** A sheet that fades out can end after a newer one opened, so it clears only its own. */
+          onClose={() =>
+            setClassId((now) => (now === classId ? undefined : now))
+          }
+        />
+      )}
       {open === 'charge' && (
         <ChargeSheet student={student} onClose={close('charge')} />
       )}

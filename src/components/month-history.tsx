@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { isoDay, monthName } from '../format.ts';
-import { headCell } from './person-list.tsx';
+import { headCell, RowButton } from './person-list.tsx';
 import { Bone, EmptyState, ErrorState, Skeleton } from './states.tsx';
 import { MonthPicker } from './month-picker.tsx';
 import { focusHistory } from './person-page.tsx';
@@ -12,6 +12,8 @@ export type HistoryRow = {
   date: Date;
   isComing: boolean;
   title: ReactNode;
+  /** Makes the title a button whose press area is the detail cell. */
+  onOpen?: () => void;
   detail: ReactNode;
   /** The values left and right of the axis. */
   left?: ReactNode;
@@ -175,8 +177,23 @@ export function MonthHistory({
                       >
                         <DateText date={row.date} />
                       </td>
-                      <td role="cell" className={`${cell} max-lg:pl-4`}>
-                        <span className="wrap-anywhere">{row.title}</span>
+                      <td
+                        role="cell"
+                        className={cn(
+                          cell,
+                          'max-lg:pl-4',
+                          row.onOpen && 'relative',
+                        )}
+                      >
+                        <span className="wrap-anywhere">
+                          {row.onOpen ? (
+                            <RowButton onClick={row.onOpen}>
+                              {row.title}
+                            </RowButton>
+                          ) : (
+                            row.title
+                          )}
+                        </span>
                         <span className="block text-sm text-muted-foreground">
                           {row.detail}
                         </span>

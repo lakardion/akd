@@ -25,7 +25,8 @@ test.beforeEach(() => {
   isRefusing = false;
 });
 failOnPageFailures(
-  (response) => isRefusing && /classSessions\.detail/.test(response.url()),
+  (response) =>
+    isRefusing && /classSessions\.(detail|delete)/.test(response.url()),
 );
 
 const classesOf = async (page: Page, teacherId: string) =>
@@ -61,11 +62,25 @@ const studentPrices = async (page: Page) =>
     rate: string;
   }[];
 
+/** Pays a class to its teacher. */
+const payClass = (page: Page, teacherId: string, id: string) =>
+  post(
+    page,
+    'teacherPayments.create',
+    {
+      teacherId,
+      classSessionIds: [id],
+      date: new Date().toISOString(),
+      paymentMethod: 'CASH',
+    },
+    ['date'],
+  );
+
 /** Makes a class of 2 h, by default in 2099, with its own teacher price. */
 async function makeClass(
   page: Page,
   teacher: Person,
-  student: Person,
+  student?: Person,
   date = instant('2099-03-05', '21:30'),
 ) {
   const description = `Precio ${teacher.lastName}`;
@@ -85,7 +100,7 @@ async function makeClass(
       hours: '2',
       teacherId: teacher.id,
       teacherRateId,
-      students: [{ studentId: student.id, rate: '1000' }],
+      students: student ? [{ studentId: student.id, rate: '1000' }] : [],
     },
     ['date'],
   );
@@ -485,17 +500,7 @@ test('a paid class shows its payment, and only "Duplicar" is on', async ({
   const teacher = await makeTeacher(page);
   await makeClass(page, teacher, student);
   const [{ id }] = await classesOf(page, teacher.id);
-  await post(
-    page,
-    'teacherPayments.create',
-    {
-      teacherId: teacher.id,
-      classSessionIds: [id],
-      date: new Date().toISOString(),
-      paymentMethod: 'CASH',
-    },
-    ['date'],
-  );
+  await payClass(page, teacher.id, id);
   const detail = await detailAt(page, id);
   await expect(detail).toContainText(`Pagada el ${day(new Date())}`);
   await expect(detail).toContainText(money(1000));
@@ -503,10 +508,158 @@ test('a paid class shows its payment, and only "Duplicar" is on', async ({
   await expect(
     detail.getByRole('button', { name: 'Editar' }),
   ).toHaveAccessibleDescription(
-    'No se puede editar: está pagada al profesor. Primero deshacé el pago.',
+    'No se puede editar ni eliminar: está pagada al profesor. Primero deshacé el pago.',
+  );
+  await expect(detail.getByRole('button', { name: 'Eliminar' })).toBeDisabled();
+  await expect(
+    detail.getByRole('button', { name: 'Eliminar' }),
+  ).toHaveAccessibleDescription(
+    'No se puede editar ni eliminar: está pagada al profesor. Primero deshacé el pago.',
   );
   await expect(detail.getByRole('button', { name: 'Duplicar' })).toBeEnabled();
 });
+
+const focusedTag = (page: Page) =>
+  page.evaluate(() => document.activeElement?.tagName);
+
+test('"Eliminar" names the class and its debt, deletes it and keeps the focus on the page', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  const { date } = await makeClass(page, teacher, student);
+  const [{ students }] = await classesOf(page, teacher.id);
+  const detail = await openDetail(page, teacher);
+  await detail.getByRole('button', { name: 'Eliminar' }).click();
+  const subject = `${teacher.label}, ${day(date)}, ${times(date, '2')}`;
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText(`¿Eliminar la clase de ${subject}?`);
+  await expect(dialog).toContainText(
+    `Deudas que se borran: ${student.label}, ${moneyText(students[0].debtAmount)}`,
+  );
+  await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+
+  const asked: string[] = [];
+  page.on(
+    'request',
+    (request) =>
+      /classSessions\.detail/.test(request.url()) && asked.push(request.url()),
+  );
+  await dialog.getByRole('button', { name: 'Eliminar clase' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByText(`Eliminaste la clase de ${subject}.`),
+  ).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page).toHaveURL(/\/clases$/);
+  expect(await classesOf(page, teacher.id)).toEqual([]);
+  expect(asked).toEqual([]);
+  await page.waitForTimeout(600);
+  expect(await focusedTag(page)).not.toBe('BODY');
+});
+
+test('the delete step of a class with no students says that no account changes', async ({
+  page,
+}) => {
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher);
+  const detail = await openDetail(page, teacher);
+  await detail.getByRole('button', { name: 'Eliminar' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toContainText(
+    'La clase no tiene alumnos, así que no cambia ninguna cuenta.',
+  );
+  await expect(dialog).not.toContainText('Deudas');
+});
+
+test('a refused delete shows the reason, and "Cancelar" loads the paid class', async ({
+  page,
+}) => {
+  const student = await makeStudent(page);
+  const teacher = await makeTeacher(page);
+  await makeClass(page, teacher, student);
+  const [{ id }] = await classesOf(page, teacher.id);
+  const detail = await openDetail(page, teacher);
+  await detail.getByRole('button', { name: 'Eliminar' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await payClass(page, teacher.id, id);
+  isRefusing = true;
+  await dialog.getByRole('button', { name: 'Eliminar clase' }).click();
+  await expect(
+    dialog.getByText(
+      'La clase está pagada al profesor. Primero hay que deshacer el pago.',
+    ),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(detail).toContainText(`Pagada el ${day(new Date())}`);
+  await expect(detail.getByRole('button', { name: 'Eliminar' })).toBeDisabled();
+  expect((await classesOf(page, teacher.id)).length).toBe(1);
+});
+
+for (const kind of ['student', 'teacher'] as const)
+  test(`the class rows of the ${kind} page open the detail, give the focus back, and delete`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const student = await makeStudent(page);
+    const teacher = await makeTeacher(page);
+    const { date } = await makeClass(page, teacher, student);
+    const address =
+      kind === 'student'
+        ? `/alumnos/${student.id}?mes=2099-03`
+        : `/profesores/${teacher.id}?mes=2099-03`;
+    await page.goto(address);
+    const row = page
+      .getByRole('region', { name: 'Historial' })
+      .getByRole('button', {
+        name: kind === 'student' ? `Clase con ${teacher.label}` : student.label,
+      });
+    const next = page
+      .getByRole('region', { name: 'Próximas clases' })
+      .getByRole('button', { name: day(date) });
+    const detail = page.getByRole('dialog', { name: 'Clase', exact: true });
+    const press = async (button: Locator) => {
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await expect(detail).toContainText(times(date, '2'));
+    };
+
+    /** A press away from the text, in the corner of the box that the button covers. */
+    const clickCorner = async (box: Locator) => {
+      const { width, height } = (await box.boundingBox())!;
+      await box.click({ position: { x: width - 4, y: height - 4 } });
+      await expect(detail).toContainText(times(date, '2'));
+    };
+
+    await clickCorner(row.locator('xpath=ancestor::td'));
+    await expect(page).toHaveURL(new RegExp(`${address.replace('?', '\\?')}$`));
+    await page.keyboard.press('Escape');
+    await expect(detail).toBeHidden();
+    await expect(row).toBeFocused();
+    /** A press during the fade is lost, because the page clears its state when the fade ends. */
+    await page.waitForTimeout(300);
+    await press(row);
+    await page.keyboard.press('Escape');
+    await expect(detail).toBeHidden();
+    await expect(row).toBeFocused();
+    /** A press during the fade is lost, because the page clears its state when the fade ends. */
+    await page.waitForTimeout(300);
+
+    await clickCorner(next.locator('xpath=ancestor::li'));
+    await detail.getByRole('button', { name: 'Eliminar' }).click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Eliminar clase' })
+      .click();
+    await expect(page.getByText('Eliminaste la clase de')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    expect(await classesOf(page, teacher.id)).toEqual([]);
+    await page.waitForTimeout(600);
+    expect(await focusedTag(page)).not.toBe('BODY');
+  });
 
 test('"Duplicar" opens a copy one week later, and saves a second class', async ({
   page,
@@ -720,6 +873,12 @@ for (const colorScheme of themes)
       const detail = await openDetail(page, teacher);
       await expect(detail.getByText(/^Debe\s*\$/).first()).toBeVisible();
       await expectAccessible(page, '[role=dialog]');
+      await expectNoSidewaysScroll(page);
+      await detail.getByRole('button', { name: 'Eliminar' }).click();
+      await expect(page.getByRole('alertdialog')).toContainText(
+        'Deudas que se borran',
+      );
+      await expectAccessible(page, '[role=alertdialog]');
       await expectNoSidewaysScroll(page);
     }
   });

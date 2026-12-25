@@ -1,34 +1,17 @@
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, useRouter } from '@tanstack/react-router';
 import { format } from 'date-fns';
-import { Lock, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Lock } from 'lucide-react';
 import { z } from 'zod';
 import { AddClass } from '../components/add-class.tsx';
-import { IconButton, PillButton } from '../components/button.tsx';
+import { PillButton } from '../components/button.tsx';
 import { ClassDetail } from '../components/class-detail.tsx';
-import { ConfirmForm } from '../components/confirm-form.tsx';
 import { ValidationError } from '../components/form/validation-error.tsx';
-import { Modal } from '../components/modal.tsx';
 import { PageHeader } from '../components/page-header.tsx';
 import { Spinner } from '../components/spinner.tsx';
 import { errorText, trpc } from '../trpc.ts';
 
-function DeleteClass({ id, onClose }: { id: string; onClose: () => void }) {
-  const remove = useMutation(trpc.classSessions.delete.mutationOptions());
-  return (
-    <ConfirmForm
-      body="Los alumnos recuperan las horas de esta clase, y se borran sus deudas por ella."
-      onConfirm={() => remove.mutate({ id }, { onSuccess: onClose })}
-      onCancel={onClose}
-      error={errorText(remove.error)}
-      isConfirming={remove.isPending}
-    />
-  );
-}
-
 function Classes() {
-  const [deleting, setDeleting] = useState<string>();
   const { clase } = Route.useSearch();
   const navigate = Route.useNavigate();
   const router = useRouter();
@@ -39,7 +22,6 @@ function Classes() {
     ),
   );
   const classes = list.data?.pages.flatMap((page) => page.classSessions);
-  const close = () => setDeleting(undefined);
 
   return (
     <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
@@ -78,15 +60,6 @@ function Classes() {
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-1">
-                    <IconButton
-                      label={`Eliminar la clase del ${start}`}
-                      disabled={locked}
-                      onClick={() => setDeleting(id)}
-                    >
-                      <Trash2 size={20} />
-                    </IconButton>
-                  </div>
                 </li>
               );
             },
@@ -104,11 +77,6 @@ function Classes() {
           </PillButton>
         )}
       </div>
-      {deleting && (
-        <Modal title="¿Eliminar clase?" onClose={close}>
-          <DeleteClass id={deleting} onClose={close} />
-        </Modal>
-      )}
       {clase && (
         <ClassDetail
           key={clase}
