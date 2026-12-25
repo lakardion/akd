@@ -254,7 +254,7 @@ function DebtSheet({
 }
 
 /** A ref that runs on mount only, because its identity never changes. */
-const showNearest = (element: HTMLElement | null) =>
+export const showNearest = (element: HTMLElement | null) =>
   element?.scrollIntoView({ block: 'nearest' });
 
 /** One row of the list of purchases. */

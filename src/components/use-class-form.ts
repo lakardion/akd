@@ -83,7 +83,10 @@ export function startValues(
 }
 
 /** The logic of the class form, for a new class or for the edit of `source.from`. */
-export function useClassForm(source: ClassFormSource, onSaved: () => void) {
+export function useClassForm(
+  source: ClassFormSource,
+  onSaved: (saved: { teacher: Person; date: Date; hours: string }) => void,
+) {
   const saved = source.type === 'edit' ? source.from : undefined;
   const teacherRates = useQuery(
     trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }, { gcTime: 0 }),
@@ -108,16 +111,20 @@ export function useClassForm(source: ClassFormSource, onSaved: () => void) {
   }).data;
   const isSent = form.formState.submitCount > 0;
   /**
-   * The last answer stays while a new one loads. During the save it is off, or
-   * the refresh after the save would show the debts of a second class. A
-   * refused save turns it on again, which loads the balances that changed.
-   * With `gcTime` 0 a form that opens again never shows the debts from before
-   * the last save.
+   * The last answer stays while a new one loads. During the save and after it
+   * it is off, or the refresh would show the debts of a second class while the
+   * sheet fades out. A refused save turns it on again, which loads the
+   * balances that changed. With `gcTime` 0 a form that opens again never shows
+   * the debts from before the last save.
    */
   const preview = useQuery(
     trpc.classSessions.preview.queryOptions(
       facts?.students.length ? { ...facts, id: saved?.id } : skipToken,
-      { placeholderData: keepPreviousData, gcTime: 0, enabled: !isSaving },
+      {
+        placeholderData: keepPreviousData,
+        gcTime: 0,
+        enabled: ![create, update].some((m) => m.isPending || m.isSuccess),
+      },
     ),
   );
 
@@ -174,6 +181,10 @@ export function useClassForm(source: ClassFormSource, onSaved: () => void) {
      */
     if (!preview.isFetching && debtors.some((d) => d.typedRate === undefined))
       return;
+    /** The fields stay editable during the save, so the toast reads them now. */
+    const teacher = form.getValues('teacher')!;
+    const onSuccess = () =>
+      onSaved({ teacher, date: input.date, hours: input.hours });
     const session = {
       ...input,
       students: input.students.map(({ studentId }) => ({
@@ -181,15 +192,19 @@ export function useClassForm(source: ClassFormSource, onSaved: () => void) {
         rate: debtors.find((d) => d.studentId === studentId)?.typedRate,
       })),
     };
-    if (saved)
-      update.mutate({ ...session, id: saved.id }, { onSuccess: onSaved });
-    else create.mutate(session, { onSuccess: onSaved });
+    if (saved) update.mutate({ ...session, id: saved.id }, { onSuccess });
+    else create.mutate(session, { onSuccess });
   });
 
   return {
     form,
     save,
     isSaving,
+    isChecking: preview.isFetching,
+    isDirty:
+      form.formState.isDirty ||
+      source.type === 'copy' ||
+      Object.values(rates).some(Boolean),
     rateOptions,
     rateOptionsError: errorText(teacherRates.error),
     debtors,
