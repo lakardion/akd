@@ -66,6 +66,19 @@ export const day = (date: Date) => {
   return `${p.weekday}${nbsp}${p.day}/${p.month}${year && `/${year}`}`;
 };
 
+/** `Hoy`, `Ayer` or `Mañana` for the day of `date` in Argentina, else nothing. */
+export const nearDay = (date: Date) => {
+  const at = isoDay(date);
+  const now = Date.now();
+  return (
+    [
+      [0, 'Hoy'],
+      [-86_400_000, 'Ayer'],
+      [86_400_000, 'Mañana'],
+    ] as const
+  ).find(([shift]) => isoDay(new Date(now + shift)) === at)?.[1];
+};
+
 /** `08:00`, in Argentine time. */
 export const time = (date: Date) => {
   const p = parts(date);
