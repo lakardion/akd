@@ -5,6 +5,7 @@ import { Fragment, useId, type ReactNode } from 'react';
 import { fullName, times } from '../format.ts';
 import { errorText, trpc } from '../trpc.ts';
 import { PageHeader } from './page-header.tsx';
+import { RowButton } from './person-list.tsx';
 import { Bone, ErrorState, Skeleton } from './states.tsx';
 import { DateText, PersonName } from './values.tsx';
 
@@ -95,8 +96,10 @@ export function PersonPage({
 /** The next classes of a student or a teacher, with a link on a phone down to the history. */
 export function NextClasses({
   person,
+  onOpen,
 }: {
   person: { studentId: string } | { teacherId: string };
+  onOpen: (id: string) => void;
 }) {
   const headingId = useId();
   const { data, error, isFetching, isPending, refetch } = useQuery(
@@ -142,11 +145,13 @@ export function NextClasses({
       )}
       <ol className="divide-y">
         {data?.map((row) => (
-          <li key={row.id} className="py-2">
+          <li key={row.id} className="relative py-2">
             <p className="flex flex-wrap justify-between gap-x-4">
-              <b className="font-bold">
-                <DateText date={row.date} />
-              </b>
+              <RowButton onClick={() => onOpen(row.id)}>
+                <b className="font-bold">
+                  <DateText date={row.date} />
+                </b>
+              </RowButton>
               <span className="text-muted-foreground">
                 {times(row.date, row.hours)}
               </span>

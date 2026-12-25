@@ -359,6 +359,7 @@ function HistoryDemo() {
             date: instant('2026-12-22', '15:00'),
             isComing: false,
             title: 'Clase con Abril Acuña',
+            onOpen: () => {},
             detail: '15:00 a 17:00',
             left: <Hours value="2" />,
           },

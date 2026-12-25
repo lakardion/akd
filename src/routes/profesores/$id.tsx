@@ -14,6 +14,7 @@ import {
   PersonMissing,
   PersonPagePending,
 } from '../../components/person-page-states.tsx';
+import { ClassDetail } from '../../components/class-detail.tsx';
 import { NextClasses, PersonPage } from '../../components/person-page.tsx';
 import { ErrorState } from '../../components/states.tsx';
 import {
@@ -48,7 +49,13 @@ type Payment = Extract<
   { type: 'payment' }
 >;
 
-function TeacherHistory({ teacher }: { teacher: Teacher }) {
+function TeacherHistory({
+  teacher,
+  onOpenClass,
+}: {
+  teacher: Teacher;
+  onOpenClass: (id: string) => void;
+}) {
   const { mes: month = thisMonth() } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [undoing, setUndoing] = useState<Payment>();
@@ -104,6 +111,7 @@ function TeacherHistory({ teacher }: { teacher: Teacher }) {
             title: entry.students.length
               ? entry.students.map(fullName).join(', ')
               : 'Clase sin alumnos',
+            onOpen: () => onOpenClass(entry.id),
             detail: `${times(entry.date, entry.hours)} · ${hoursText(entry.hours)}`,
             left: (
               <>
@@ -188,6 +196,7 @@ function Account({ teacher }: { teacher: Teacher }) {
 /** With `gcTime` 0 the page never starts from the values of an older visit. */
 function TeacherPageContent({ id }: { id: string }) {
   const [open, setOpen] = useState<TeacherDialog>();
+  const [classId, setClassId] = useState<string>();
   const navigate = Route.useNavigate();
   const close = (type: TeacherDialog) => () =>
     setOpen((now) => (now === type ? undefined : now));
@@ -247,9 +256,21 @@ function TeacherPageContent({ id }: { id: string }) {
             />
           </>
         }
-        details={<NextClasses person={{ teacherId: teacher.id }} />}
-        history={<TeacherHistory teacher={teacher} />}
+        details={
+          <NextClasses person={{ teacherId: teacher.id }} onOpen={setClassId} />
+        }
+        history={<TeacherHistory teacher={teacher} onOpenClass={setClassId} />}
       />
+      {classId && (
+        <ClassDetail
+          key={classId}
+          id={classId}
+          /** A sheet that fades out can end after a newer one opened, so it clears only its own. */
+          onClose={() =>
+            setClassId((now) => (now === classId ? undefined : now))
+          }
+        />
+      )}
       {open === 'edit' && (
         <TeacherSheet teacher={teacher} onClose={close('edit')} />
       )}

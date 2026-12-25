@@ -1,10 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
-import { CalendarPlus, Pencil } from 'lucide-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { CalendarPlus, Pencil, Trash2 } from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { product } from '../amounts.ts';
-import { day, hoursText, moneyText, studentsText, times } from '../format.ts';
+import {
+  day,
+  fullName,
+  hoursText,
+  moneyText,
+  studentsText,
+  times,
+} from '../format.ts';
 import { errorText, isRefusal, trpc } from '../trpc.ts';
 import { ClassSheet } from './class-sheet.tsx';
+import { ConfirmDialog } from './confirm-dialog.tsx';
 import { Bone, ErrorState, ErrorText, Skeleton } from './states.tsx';
 import { Button } from './ui/button.tsx';
 import {
@@ -14,6 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from './ui/sheet.tsx';
+import { toast } from './ui/toast.tsx';
 import { copyDate, type ClassFormSource } from './use-class-form.ts';
 import { DebtMark, Money, PersonName } from './values.tsx';
 
@@ -31,7 +40,97 @@ const DetailRow = ({
 );
 
 /**
- * One class, with its edit and its copy. The sheet is open from its mount, and
+ * The step before the delete of a class. It is open from its mount, and
+ * `onClose` runs after it faded out. `onDeleted` runs after the delete, as
+ * the dialog closes.
+ */
+export function DeleteClass({
+  row,
+  onClose,
+  onDeleted,
+}: {
+  row: {
+    id: string;
+    date: Date;
+    hours: string;
+    teacherName: string;
+    teacherLastName: string;
+    students: {
+      id: string;
+      name: string;
+      lastName: string;
+      debtHours: string;
+      debtAmount: string;
+    }[];
+  };
+  onClose: () => void;
+  onDeleted?: () => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const remove = useMutation(trpc.classSessions.delete.mutationOptions());
+  const subject = `${fullName({ name: row.teacherName, lastName: row.teacherLastName })}, ${day(row.date)}, ${times(row.date, row.hours)}`;
+  const debts = row.students.filter((s) => Number(s.debtHours) > 0);
+  return (
+    <ConfirmDialog
+      open={open}
+      onClose={() => setOpen(false)}
+      onClosed={onClose}
+      title={
+        <>
+          ¿Eliminar la clase de <s>{subject}</s>?
+        </>
+      }
+      confirm={
+        remove.isPending ? (
+          'Eliminando…'
+        ) : (
+          <>
+            <Trash2 aria-hidden />
+            Eliminar clase
+          </>
+        )
+      }
+      isPending={remove.isPending}
+      error={errorText(remove.error)}
+      onConfirm={() =>
+        remove.mutate(
+          { id: row.id },
+          {
+            onSuccess: () => {
+              toast.success(`Eliminaste la clase de ${subject}.`);
+              setOpen(false);
+              onDeleted?.();
+            },
+          },
+        )
+      }
+    >
+      {row.students.length ? (
+        <>
+          <span className="block">
+            Los alumnos recuperan las horas de esta clase, y se borran sus
+            deudas por ella.
+          </span>
+          {debts.length > 0 && (
+            <span className="block">
+              Deudas que se borran:{' '}
+              {debts
+                .map((s) => `${fullName(s)}, ${moneyText(s.debtAmount)}`)
+                .join('; ')}
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="block">
+          La clase no tiene alumnos, así que no cambia ninguna cuenta.
+        </span>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * One class, with its edit, its copy and its delete. The sheet is open from its mount, and
  * `onClose` runs after it faded out.
  */
 export function ClassDetail({
@@ -42,14 +141,18 @@ export function ClassDetail({
   onClose: () => void;
 }) {
   const [open, setOpen] = useState(true);
-  /** The class as it was at the press, so the save of the form does not change what the form shows. */
-  const [form, setForm] = useState<ClassFormSource>();
+  /** The open form holds the class as it was at the press, so its save does not change what it shows. `'delete'` is the delete step. */
+  const [action, setAction] = useState<ClassFormSource | 'delete'>();
   const reasonId = useId();
   const errorId = useId();
   const { data, error, isFetching, refetch } = useQuery(
     trpc.classSessions.detail.queryOptions(
       { id },
-      { gcTime: 0, enabled: open },
+      {
+        gcTime: 0,
+        /** The refresh after a delete would ask for a class that is gone. */
+        enabled: open && action !== 'delete',
+      },
     ),
   );
   const count = data?.students.length ?? 0;
@@ -192,8 +295,8 @@ export function ClassDetail({
           <SheetFooter className="flex-wrap">
             {data.locked && (
               <p id={reasonId} className="basis-full text-sm font-medium">
-                No se puede editar: está pagada al profesor. Primero deshacé el
-                pago.
+                No se puede editar ni eliminar: está pagada al profesor. Primero
+                deshacé el pago.
               </p>
             )}
             <Button
@@ -202,7 +305,7 @@ export function ClassDetail({
               aria-describedby={
                 data.locked ? reasonId : error ? errorId : undefined
               }
-              onClick={() => setForm({ type: 'edit', from: data })}
+              onClick={() => setAction({ type: 'edit', from: data })}
             >
               <Pencil aria-hidden /> Editar
             </Button>
@@ -210,21 +313,41 @@ export function ClassDetail({
               variant="outline"
               disabled={!!error}
               aria-describedby={error ? errorId : undefined}
-              onClick={() => setForm({ type: 'copy', from: data })}
+              onClick={() => setAction({ type: 'copy', from: data })}
             >
               <CalendarPlus aria-hidden /> Duplicar
+            </Button>
+            <Button
+              variant="destructive"
+              className="ml-auto"
+              disabled={data.locked}
+              aria-describedby={data.locked ? reasonId : undefined}
+              onClick={() => setAction('delete')}
+            >
+              <Trash2 aria-hidden /> Eliminar
             </Button>
             <p className="basis-full text-sm text-muted-foreground">
               Duplicar abre una copia para el {day(copyDate(data.date))}.
             </p>
           </SheetFooter>
         )}
-        {form && (
+        {action && action !== 'delete' && (
           <ClassSheet
-            key={form.type}
-            source={form}
+            key={action.type}
+            source={action}
             onClose={() =>
-              setForm((current) => (current === form ? undefined : current))
+              setAction((current) => (current === action ? undefined : current))
+            }
+          />
+        )}
+        {action === 'delete' && data && (
+          <DeleteClass
+            row={data}
+            onDeleted={() => setOpen(false)}
+            onClose={() =>
+              setAction((current) =>
+                current === 'delete' ? undefined : current,
+              )
             }
           />
         )}
