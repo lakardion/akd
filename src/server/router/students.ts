@@ -7,6 +7,7 @@ import {
   cursor,
   debtAmount,
   inMonth,
+  isDebtPayment,
   isGiven,
   nameContains,
   plain,
@@ -190,9 +191,7 @@ export const studentsRouter = router({
           'hours',
           'value',
           'payment_method as paymentMethod',
-          sql<boolean>`exists (
-            select 1 from student_debt where student_debt.payment_id = payment.id
-          )`.as('isDebtPayment'),
+          isDebtPayment.as('isDebtPayment'),
         ])
         .where('student_id', '=', input.studentId)
         .where(inMonth('payment.date', input.month))

@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import { z } from 'zod';
 import { month } from '../../month.ts';
-import { inMonth } from './queries.ts';
+import { inMonth, isDebtPayment, paidClassCount, plain } from './queries.ts';
 import { procedure, router } from './trpc.ts';
 
 export const analyticsRouter = router({
@@ -60,4 +60,53 @@ export const analyticsRouter = router({
       .where(inMonth('payment.date', input.month))
       .executeTakeFirstOrThrow(),
   ),
+  /**
+   * Every payment of a month, cobros and pagos, newest first. At one instant
+   * the cobros come first, each kind by surname. Inactive people stay.
+   */
+  movements: procedure
+    .input(z.strictObject({ month }))
+    .query(async ({ ctx, input }) => {
+      const ins = await ctx.db
+        .selectFrom('payment')
+        .innerJoin('student', 'student.id', 'payment.student_id')
+        .select([
+          'payment.id',
+          'payment.date',
+          'payment.value',
+          'payment.payment_method as paymentMethod',
+          'student.id as personId',
+          'student.name',
+          'student.last_name as lastName',
+          'payment.hours',
+          isDebtPayment.as('isDebtPayment'),
+        ])
+        .where(inMonth('payment.date', input.month))
+        .orderBy(plain(sql`student.last_name`))
+        .orderBy(plain(sql`student.name`))
+        .orderBy('payment.id')
+        .execute();
+      const outs = await ctx.db
+        .selectFrom('teacher_payment')
+        .innerJoin('teacher', 'teacher.id', 'teacher_payment.teacher_id')
+        .select([
+          'teacher_payment.id',
+          'teacher_payment.date',
+          'teacher_payment.value',
+          'teacher_payment.payment_method as paymentMethod',
+          'teacher.id as personId',
+          'teacher.name',
+          'teacher.last_name as lastName',
+          paidClassCount.as('classCount'),
+        ])
+        .where(inMonth('teacher_payment.date', input.month))
+        .orderBy(plain(sql`teacher.last_name`))
+        .orderBy(plain(sql`teacher.name`))
+        .orderBy('teacher_payment.id')
+        .execute();
+      return [
+        ...ins.map((row) => ({ type: 'in' as const, ...row })),
+        ...outs.map((row) => ({ type: 'out' as const, ...row })),
+      ].sort((a, b) => b.date.getTime() - a.date.getTime());
+    }),
 });
