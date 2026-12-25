@@ -11,6 +11,16 @@ import { ChargeSheet, owes } from '../../components/charge-sheet.tsx';
 import { ValidationError } from '../../components/form/validation-error.tsx';
 import { MonthPicker } from '../../components/month-picker.tsx';
 import { PageHeader } from '../../components/page-header.tsx';
+import { PersonPage } from '../../components/person-page.tsx';
+import {
+  Bone,
+  ErrorState,
+  ErrorText,
+  Skeleton,
+} from '../../components/states.tsx';
+import { ButtonLink } from '../../components/button-link.tsx';
+import type { Student as StudentRow } from '../../components/student-actions.tsx';
+import { DebtMark, Hours, Money } from '../../components/values.tsx';
 import { Spinner } from '../../components/spinner.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { UndoPayment } from '../../components/undo-payment.tsx';
@@ -22,8 +32,7 @@ import {
   thisMonth,
 } from '../../format.ts';
 import type { AppRouter } from '../../server/router/index.ts';
-import { studentStatus } from '../../student-status.ts';
-import { errorText, trpc } from '../../trpc.ts';
+import { errorText, isRefusal, trpc } from '../../trpc.ts';
 
 type HistoryEntry =
   inferRouterOutputs<AppRouter>['students']['history'][number];
@@ -82,10 +91,7 @@ function History({
     trpc.students.history.queryOptions({ studentId: student.id, month }),
   );
   return (
-    <section
-      aria-label="Historial"
-      className="flex flex-col items-center gap-3"
-    >
+    <div className="flex flex-col items-center gap-3">
       <MonthPicker value={month} onChange={setMonth} />
       {isPending && <Spinner />}
       <ValidationError message={errorText(error)} />
@@ -105,7 +111,54 @@ function History({
           onClose={() => setUndoing(undefined)}
         />
       )}
-    </section>
+    </div>
+  );
+}
+
+/** What the student owes, or else the hours in favor. A student can have both: the debt is the larger line. */
+function Account({ student }: { student: StudentRow }) {
+  const isOwing = owes(student);
+  return (
+    <dl className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+      <dt className="font-bold">{isOwing ? 'Debe' : 'Horas a favor'}</dt>
+      <dd className="ml-auto text-3xl font-extrabold">
+        {isOwing ? (
+          <DebtMark hideWord>
+            <Money value={student.debtAmount} />
+          </DebtMark>
+        ) : (
+          <Hours value={student.balance} />
+        )}
+      </dd>
+      {isOwing && (
+        <dd className="basis-full text-right font-semibold">
+          <Hours value={student.debtHours} />
+        </dd>
+      )}
+      {Number(student.comingDebtAmount) > 0 && (
+        <dd className="basis-full text-right text-sm text-muted-foreground">
+          Incluye <Money short value={student.comingDebtAmount} /> de clases
+          futuras
+        </dd>
+      )}
+      {isOwing && Number(student.balance) > 0 && (
+        <dd className="basis-full text-right text-sm text-muted-foreground">
+          Tiene <Hours short value={student.balance} /> a favor
+        </dd>
+      )}
+    </dl>
+  );
+}
+
+function Missing() {
+  return (
+    <div className="flex w-full max-w-2xl flex-col items-start gap-3 p-4">
+      <PageHeader title="Alumno" />
+      <ErrorText>El alumno no existe.</ErrorText>
+      <ButtonLink to="/alumnos" activeOptions={{ exact: true }}>
+        Ver alumnos
+      </ButtonLink>
+    </div>
   );
 }
 
@@ -115,59 +168,116 @@ function History({
  */
 function Student({ id }: { id: string }) {
   const [isCharging, setIsCharging] = useState(false);
-  const { data: student, error } = useQuery(
-    trpc.students.single.queryOptions({ id }, { gcTime: 0 }),
-  );
+  const {
+    data: student,
+    error,
+    isRefetching,
+    refetch,
+  } = useQuery(trpc.students.single.queryOptions({ id }, { gcTime: 0 }));
+  if (!student && isRefusal(error)) return <Missing />;
   if (!student)
     return (
-      <>
-        <PageHeader title="Alumno" />
-        {error ? <ValidationError message={errorText(error)} /> : <Spinner />}
-      </>
+      <PersonPage
+        to="/alumnos"
+        title="Alumno"
+        about={!error && <Bone className="w-2/3" />}
+        account={
+          !error && (
+            <Skeleton className="flex flex-col gap-3">
+              <Bone className="h-8 w-1/2" />
+              <Bone className="w-1/4" />
+            </Skeleton>
+          )
+        }
+        actions={
+          !error && (
+            <>
+              <Bone className="h-11 grow lg:h-10" />
+              <Bone className="h-11 grow lg:h-10" />
+            </>
+          )
+        }
+        details={
+          error && (
+            <ErrorState onRetry={() => void refetch()}>
+              {errorText(error)}
+            </ErrorState>
+          )
+        }
+        history={
+          !error && (
+            <div className="flex flex-col gap-3">
+              {[1, 2, 3, 4].map((line) => (
+                <Bone key={line} className="h-12" />
+              ))}
+            </div>
+          )
+        }
+      />
     );
-  const status = studentStatus(student);
+  const studies = [student.course, student.faculty, student.university]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <>
-      <PageHeader title={fullName(student)} />
-      <div className="flex flex-col items-center gap-1">
-        <ValidationError message={errorText(error)} />
-        <p className="flex items-center gap-2">
-          <span className={`size-3 rounded-full ${status.color}`} />
-          {status.label}
-        </p>
-        <p>Saldo: {student.balance} h</p>
-        {owes(student) && (
-          <p className="text-red-500">
-            Deuda: {student.debtHours} h ($ {student.debtAmount})
-          </p>
-        )}
-      </div>
-      <Button onClick={() => setIsCharging(true)}>
-        {owes(student) ? 'Cobrar deuda' : 'Registrar cobro'}
-      </Button>
+      <PersonPage
+        to="/alumnos"
+        title={fullName(student)}
+        person={student}
+        about={
+          (!student.isActive || studies) && (
+            <>
+              {!student.isActive && <strong>Inactivo</strong>}
+              {!student.isActive && studies && ' · '}
+              {studies}
+            </>
+          )
+        }
+        account={
+          <>
+            {error && (
+              <ErrorState
+                isRetrying={isRefetching}
+                onRetry={() => void refetch()}
+              >
+                {errorText(error)}
+              </ErrorState>
+            )}
+            <Account student={student} />
+          </>
+        }
+        actions={
+          <>
+            <Button onClick={() => setIsCharging(true)}>
+              {owes(student) ? 'Cobrar deuda' : 'Registrar cobro'}
+            </Button>
+            <AddClass
+              student={student}
+              variant="outline"
+              reason={
+                student.isActive
+                  ? undefined
+                  : 'Para agregar una clase, primero activá al alumno.'
+              }
+            />
+          </>
+        }
+        history={<History student={student} />}
+      />
       {isCharging && (
         <ChargeSheet student={student} onClose={() => setIsCharging(false)} />
       )}
-      <AddClass student={student} disabled={!student.isActive} />
-      <History student={student} />
     </>
   );
 }
 
 function StudentPage() {
   const { id } = Route.useParams();
-  return (
-    <section className="flex w-full max-w-2xl flex-col gap-3 p-4">
-      {/** The server answers an id that is not a UUID with JSON, not with a text. */}
-      {z.uuid().safeParse(id).success ? (
-        <Student key={id} id={id} />
-      ) : (
-        <>
-          <PageHeader title="Alumno" />
-          <ValidationError message="El alumno no existe." />
-        </>
-      )}
-    </section>
+  /** The server answers an id that is not a UUID with JSON, not with a text. */
+  return z.uuid().safeParse(id).success ? (
+    <Student key={id} id={id} />
+  ) : (
+    <Missing />
   );
 }
 

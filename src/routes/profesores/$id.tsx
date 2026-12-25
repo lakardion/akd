@@ -145,7 +145,14 @@ function Teacher({ id }: { id: string }) {
         </p>
       </div>
       <AddTeacherPayment teacherId={id} />
-      <AddClass teacher={teacher} disabled={!teacher.isActive} />
+      <AddClass
+        teacher={teacher}
+        reason={
+          teacher.isActive
+            ? undefined
+            : 'Para agregar una clase, primero activá al profesor.'
+        }
+      />
       <History teacherId={id} />
     </>
   );
