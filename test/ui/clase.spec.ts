@@ -11,6 +11,7 @@ import {
   times,
 } from '../../src/format.ts';
 import {
+  answer,
   makeClass,
   makeStudent,
   makeTeacher,
@@ -698,6 +699,38 @@ test('the state of a class, and a failed refresh turns "Editar" and "Duplicar" o
   await expect(old).toContainText(other.label);
   await expect(old.getByRole('button', { name: 'Editar' })).toBeDisabled();
   await expect(old.getByRole('button', { name: 'Duplicar' })).toBeDisabled();
+});
+
+test('the rule of a class is full when given, half when running and empty to come', async ({
+  page,
+}) => {
+  const teacher = await makeTeacher(page);
+  const { id } = await makeClass(page, teacher);
+  const real = await read(page, 'classSessions.detail', { id });
+  await page.clock.setFixedTime(instant('2099-03-05', '12:00'));
+  for (const [time, state, width] of [
+    ['08:00', 'Dada', 1],
+    ['11:00', 'En curso', 0.5],
+    ['14:00', 'Por dar', 0],
+  ] as const) {
+    await answer(
+      page,
+      'classSessions.detail',
+      { ...real, date: instant('2099-03-05', time).toISOString() },
+      ['date'],
+    );
+    const detail = await detailAt(page, id);
+    await expect(detail).toContainText(`${state}, ${hoursText('2')}`);
+    const part = await detail
+      .locator('[data-slot=class-rule]')
+      .evaluate(
+        (rule) =>
+          rule.firstElementChild!.getBoundingClientRect().width /
+          rule.clientWidth,
+      );
+    expect(part).toBeCloseTo(width, 1);
+  }
+  await post(page, 'classSessions.delete', { id });
 });
 
 test('a bad or an unknown class in the address', async ({ page }) => {

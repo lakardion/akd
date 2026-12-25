@@ -133,6 +133,14 @@ inZones('classState rounds the end of a class to the minute', () => {
   assert.equal(format.classState(new Date('2026-12-24T10:59:00Z'), 1), 'Dada');
 });
 
+inZones('classProgress goes from 0 to 1 over the class', () => {
+  const progress = (start: string, length: number) =>
+    format.classProgress(new Date(start), length);
+  assert.equal(progress('2026-12-24T12:30:00Z', 1), 0);
+  assert.equal(progress('2026-12-24T11:00:00Z', 2), 0.5);
+  assert.equal(progress('2026-12-24T09:00:00Z', 1), 1);
+});
+
 /** In Argentina it is still the 23rd, 23:30. In Tokyo it is already the 24th. */
 inZones(
   'nearDay names yesterday, today and tomorrow in Argentine time',

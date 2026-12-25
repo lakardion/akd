@@ -25,7 +25,7 @@ import {
 } from './ui/sheet.tsx';
 import { toast } from './ui/toast.tsx';
 import { copyDate, type ClassFormSource } from './use-class-form.ts';
-import { DebtMark, Money, PersonName } from './values.tsx';
+import { ClassRule, DebtMark, Money, PersonName } from './values.tsx';
 
 const DetailRow = ({
   name,
@@ -211,7 +211,12 @@ export function ClassDetail({
               <p className="mt-1 text-[28px] leading-9 font-extrabold">
                 {times(data.date, data.hours)}
               </p>
-              <p className="mt-3 text-sm font-semibold">
+              <p className="mt-3 flex items-center gap-3 text-sm font-semibold">
+                <ClassRule
+                  date={data.date}
+                  length={data.hours}
+                  className="w-24 shrink-0"
+                />
                 {classState(data.date, data.hours)}, {hoursText(data.hours)}
               </p>
               <dl className="mt-6 border-t-2 border-axis">
