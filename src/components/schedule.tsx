@@ -1,22 +1,25 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
-import { Lock } from 'lucide-react';
+import { Lock, Plus } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import {
   classState,
   classesText,
+  dayText,
+  hourText,
   hours,
   instant,
   isoDay,
-  monthName,
   time,
   times,
   weekdayName,
@@ -37,13 +40,18 @@ import { Bone, EmptyState, ErrorState, Skeleton } from './states.tsx';
 import { Button } from './ui/button.tsx';
 import { ClassRule, DebtMark, Hours, Money, PersonName } from './values.tsx';
 
-const wide = matchMedia('(min-width: 64rem)');
-const onWide = (onChange: () => void) => {
-  wide.addEventListener('change', onChange);
-  return () => wide.removeEventListener('change', onChange);
+/** Reads a media query. Its subscribe function is stable. */
+const mediaQuery = (query: string) => {
+  const media = matchMedia(query);
+  const subscribe = (onChange: () => void) => {
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  };
+  return () => useSyncExternalStore(subscribe, () => media.matches);
 };
 /** True from `lg` up, where the schedule has room. */
-export const useIsWide = () => useSyncExternalStore(onWide, () => wide.matches);
+export const useIsWide = mediaQuery('(min-width: 64rem)');
+const useIsWider = mediaQuery('(min-width: 80rem)');
 
 type Axis = ReturnType<typeof axisOf>;
 
@@ -63,6 +71,87 @@ const hourLines = (axis: Axis) => ({
     'linear-gradient(to right, var(--border) 1px, transparent 1px)',
   backgroundSize: `${100 / (axis.to - axis.from)}% 100%`,
 });
+
+/** The change in days and slots of each arrow key. */
+const moves: Record<string, [days: number, steps: number]> = {
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+};
+
+/** The empty slots of a day, as buttons that add a class. One of the week is in the tab order, and the arrow keys move between them. */
+function Slots({
+  date,
+  axis,
+  step,
+  tabHour,
+  onFocus,
+  onAdd,
+}: {
+  date: string;
+  axis: Axis;
+  /** The hours that a slot covers. */
+  step: number;
+  /** The hour of the slot in the tab order, when it is on this day. */
+  tabHour?: number;
+  onFocus: (hour: number) => void;
+  onAdd: (day: string, time: string) => void;
+}) {
+  const half = (axis.from + axis.to) / 2;
+  const onKeyDown = (event: KeyboardEvent) => {
+    const move = moves[event.key];
+    if (
+      !move ||
+      tabHour === undefined ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    event.preventDefault();
+    document
+      .querySelector<HTMLElement>(
+        `[data-at="${addDays(date, move[0])} ${hourText(tabHour + move[1] * step)}"]`,
+      )
+      ?.focus({ preventScroll: true });
+  };
+  return (
+    <div className="absolute inset-0 flex" onKeyDown={onKeyDown}>
+      {Array.from({ length: (axis.to - axis.from) / step }, (_, i) => {
+        const hour = axis.from + i * step;
+        return (
+          <button
+            key={hour}
+            type="button"
+            data-at={`${date} ${hourText(hour)}`}
+            aria-label={`Agregar clase el ${dayText(date)} a las ${hourText(hour)}`}
+            tabIndex={hour === tabHour ? 0 : -1}
+            className={`group relative min-w-0 flex-1 hover:bg-muted focus-visible:bg-muted focus-visible:-outline-offset-2 ${belowHeads}`}
+            onFocus={(event) => {
+              onFocus(hour);
+              /** A band can be higher than the window and its label is at its bottom, so the slot scrolls first and then the label. */
+              if (!event.currentTarget.matches(':focus-visible')) return;
+              event.currentTarget.scrollIntoView({ block: 'nearest' });
+              event.currentTarget.firstElementChild!.scrollIntoView({
+                block: 'nearest',
+              });
+            }}
+            onClick={() => onAdd(date, hourText(hour))}
+          >
+            <span
+              className={`pointer-events-none invisible absolute bottom-1.5 z-1 bg-muted whitespace-nowrap group-hover:visible group-focus-visible:visible ${hour < half ? 'left-0' : 'right-0'} ${belowHeads}`}
+            >
+              <Plus aria-hidden className="inline size-3.5" />
+              {hourText(hour)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 /** The classes of a day. Each goes to the first height where it touches no other class, and a text that wraps moves the ones below it. */
 function Entries({ rows, axis }: { rows: ClassRow[]; axis: Axis }) {
@@ -89,7 +178,10 @@ function Entries({ rows, axis }: { rows: ClassRow[]; axis: Axis }) {
     return () => observer.disconnect();
   });
   return (
-    <ul ref={list} className="[container-type:inline-size] relative">
+    <ul
+      ref={list}
+      className="[container-type:inline-size] pointer-events-none relative z-1"
+    >
       {rows.map((row) => {
         const { from, to } = spanOf(row);
         const left = ((from - axis.from) / total) * 100;
@@ -152,11 +244,13 @@ function Band({
   rows,
   axis,
   bandRef,
+  slots,
 }: {
   date: string;
   rows: ClassRow[];
   axis: Axis;
   bandRef?: RefObject<HTMLElement | null>;
+  slots?: ReactNode;
 }) {
   const isToday = date === isoDay();
   const now = hourNow();
@@ -166,7 +260,7 @@ function Band({
   return (
     <section
       ref={bandRef}
-      aria-label={`${weekday} ${number} de ${monthName(date.slice(0, 7))}, ${classesText(rows.length)}`}
+      aria-label={`${dayText(date)}, ${classesText(rows.length)}`}
       className={`grid grid-cols-[9rem_1fr] border-b ${belowHeads} ${isToday ? '[--band:var(--accent)]' : '[--band:var(--background)]'}`}
     >
       <div className="border-r-2 border-axis bg-(--band) py-3 pr-2 pl-6 text-sm text-muted-foreground">
@@ -207,6 +301,7 @@ function Band({
             />
           )}
           <Entries rows={rows} axis={axis} />
+          {slots}
         </div>
       </div>
     </section>
@@ -309,17 +404,23 @@ export function Schedule({
   week,
   focusSection,
   onClear,
+  onAdd,
 }: {
   day?: string;
   week: Week;
   focusSection: () => void;
   onClear: () => void;
+  /** Gives each slot a button that calls this. */
+  onAdd?: (day: string, time: string) => void;
 }) {
   const shown = day ?? isoDay();
   const { monday, rows, query } = week;
   const isEmpty = rows?.length === 0;
   const target = useRef<HTMLElement>(null);
   const hasBands = query.data !== undefined;
+  /** The slot that had the focus last. */
+  const [at, setAt] = useState<{ date: string; hour: number }>();
+  const isWider = useIsWider();
   /** The router scrolls when the page has rendered, so this comes a frame later and wins. */
   useEffect(() => {
     if (!hasBands) return;
@@ -354,6 +455,18 @@ export function Schedule({
     );
   const axis = axisOf(rows);
   const total = axis.to - axis.from;
+  /** A slot is a half hour from 1280 px up when the axis has at most 18 hours, and an hour else, so that it is at least 24 px wide. */
+  const step = isWider && total <= 18 ? 0.5 : 1;
+  const tab =
+    at &&
+    mondayOf(at.date) === monday &&
+    at.hour >= axis.from &&
+    at.hour < axis.to
+      ? { date: at.date, hour: Math.floor(at.hour / step) * step }
+      : {
+          date: mondayOf(shown) === monday ? shown : monday,
+          hour: axis.from,
+        };
   return (
     <>
       {error}
@@ -374,7 +487,7 @@ export function Schedule({
           >
             {week.isFiltered
               ? 'Ninguna clase de la semana coincide con los filtros.'
-              : `No hay clases del ${weekText(monday)}.`}
+              : `No hay clases del ${weekText(monday)}.${onAdd ? ' Elegí un hueco para agregar una.' : ''}`}
           </EmptyState>
         </section>
       )}
@@ -406,6 +519,18 @@ export function Schedule({
             rows={rows.filter((row) => isoDay(row.date) === date)}
             axis={axis}
             bandRef={date === shown && !isEmpty ? target : undefined}
+            slots={
+              onAdd && (
+                <Slots
+                  date={date}
+                  axis={axis}
+                  step={step}
+                  tabHour={tab.date === date ? tab.hour : undefined}
+                  onFocus={(hour) => setAt({ date, hour })}
+                  onAdd={onAdd}
+                />
+              )
+            }
           />
         );
       })}

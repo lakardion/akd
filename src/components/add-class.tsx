@@ -21,6 +21,15 @@ const Blocked = () => (
   </>
 );
 
+/** True while a class cannot be added, because there is no teacher or no teacher price. */
+export function useIsAddBlocked() {
+  const teacherCount = useQuery(trpc.teachers.count.queryOptions());
+  const teacherRates = useQuery(
+    trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }),
+  );
+  return teacherCount.data === 0 || teacherRates.data?.length === 0;
+}
+
 /** The button for a new class, with its sheet. `student` and `teacher` are filled in. */
 export function AddClass({
   student,
@@ -36,11 +45,7 @@ export function AddClass({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const reasonId = useId();
-  const teacherCount = useQuery(trpc.teachers.count.queryOptions());
-  const teacherRates = useQuery(
-    trpc.rates.hourRates.queryOptions({ type: 'TEACHER' }),
-  );
-  const isBlocked = teacherCount.data === 0 || teacherRates.data?.length === 0;
+  const isBlocked = useIsAddBlocked();
   return (
     <>
       <Button

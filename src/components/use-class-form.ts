@@ -19,7 +19,13 @@ type ClassDetail = inferRouterOutputs<AppRouter>['classSessions']['detail'];
 
 /** What opens the form. A copy is a new class, one week after the saved one. */
 export type ClassFormSource =
-  | { type: 'new'; student?: Person; teacher?: Person }
+  | {
+      type: 'new';
+      student?: Person;
+      teacher?: Person;
+      day?: string;
+      time?: string;
+    }
   | { type: 'edit' | 'copy'; from: ClassDetail };
 
 /** The date of a copy. The offset of Argentina is fixed, so a week is always this long. */
@@ -59,8 +65,8 @@ export function startValues(
 ): z.input<typeof classFacts> {
   if (source.type === 'new')
     return {
-      day: isoDay(),
-      time: '08:00',
+      day: source.day ?? isoDay(),
+      time: source.time ?? '08:00',
       teacher: source.teacher ?? null,
       teacherRateId: '',
       hours: '',

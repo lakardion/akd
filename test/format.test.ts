@@ -90,6 +90,14 @@ inZones('times rounds the end to the minute', () => {
   assert.equal(format.times(at('08:00'), 1.16), `08:00${nbsp}a${nbsp}09:10`);
 });
 
+inZones('a day text and an hour text follow the day and the clock', () => {
+  assert.equal(format.dayText('2026-03-05'), 'jueves 5 de marzo');
+  assert.equal(format.dayText('2025-03-01'), 'sábado 1 de marzo 2025');
+  assert.equal(format.hourText(8), '08:00');
+  assert.equal(format.hourText(8.5), '08:30');
+  assert.equal(format.hourText(23.5), '23:30');
+});
+
 inZones('a month name and a month move follow the year', () => {
   assert.equal(format.monthName('2026-12'), 'diciembre');
   assert.equal(format.monthName('2025-03'), 'marzo 2025');

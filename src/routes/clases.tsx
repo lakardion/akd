@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 import { z } from 'zod';
-import { AddClass } from '../components/add-class.tsx';
+import { AddClass, useIsAddBlocked } from '../components/add-class.tsx';
 import {
   ClassFilters,
   type ClassFilterValue,
@@ -131,9 +131,9 @@ function Classes() {
     if (!hasNextPage) keepFocus();
   };
   const [open, setOpen] = useState<
-    | Exclude<ClassFormSource, { type: 'new' }>
-    | { type: 'delete'; row: ClassRow }
+    ClassFormSource | { type: 'delete'; row: ClassRow }
   >();
+  const isAddBlocked = useIsAddBlocked();
   /** A dialog that fades out calls this after a newer one opened, so it clears only its own. */
   const close = () => {
     setOpen((now) => (now === open ? undefined : now));
@@ -237,6 +237,14 @@ function Classes() {
             week={week}
             focusSection={focusList}
             onClear={clearFilters}
+            onAdd={
+              isAddBlocked
+                ? undefined
+                : (day, time) => {
+                    press.current++;
+                    setOpen({ type: 'new', day, time });
+                  }
+            }
           />
         ) : (
           <>
@@ -315,7 +323,11 @@ function Classes() {
       ) : (
         open && (
           <ClassSheet
-            key={`${open.type}-${open.from.id}`}
+            key={
+              open.type === 'new'
+                ? `new-${open.day}-${open.time}`
+                : `${open.type}-${open.from.id}`
+            }
             source={open}
             onClose={close}
           />
