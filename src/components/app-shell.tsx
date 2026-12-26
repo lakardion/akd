@@ -12,6 +12,7 @@ import {
   Sun,
   Tag,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { setTheme, useTheme, type Theme } from '../theme.ts';
@@ -36,6 +37,7 @@ const areas = [
   { to: '/clases', label: 'Clases', Icon: CalendarDays },
   { to: '/alumnos', label: 'Alumnos', Icon: Users },
   { to: '/profesores', label: 'Profesores', Icon: GraduationCap },
+  { to: '/caja', label: 'Caja', Icon: Wallet },
 ] as const;
 const prices = { to: '/precios', label: 'Precios', Icon: Tag } as const;
 

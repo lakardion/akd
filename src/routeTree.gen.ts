@@ -10,11 +10,14 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CajaRouteRouteImport } from './routes/caja/route'
 import { Route as ClasesRouteImport } from './routes/clases'
 import { Route as ComponentesRouteImport } from './routes/componentes'
 import { Route as PreciosRouteRouteImport } from './routes/precios/route'
 import { Route as AlumnosIndexRouteImport } from './routes/alumnos/index'
 import { Route as AlumnosIdRouteImport } from './routes/alumnos/$id'
+import { Route as CajaIndexRouteImport } from './routes/caja/index'
+import { Route as CajaPorCobrarRouteImport } from './routes/caja/por-cobrar'
 import { Route as PreciosIndexRouteImport } from './routes/precios/index'
 import { Route as PreciosAlumnosRouteImport } from './routes/precios/alumnos'
 import { Route as PreciosProfesoresRouteImport } from './routes/precios/profesores'
@@ -25,6 +28,11 @@ import { Route as ProfesoresIdPagoRouteImport } from './routes/profesores/$id_.p
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CajaRouteRoute = CajaRouteRouteImport.update({
+  id: '/caja',
+  path: '/caja',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ClasesRoute = ClasesRouteImport.update({
@@ -51,6 +59,16 @@ const AlumnosIdRoute = AlumnosIdRouteImport.update({
   id: '/alumnos/$id',
   path: '/alumnos/$id',
   getParentRoute: () => rootRouteImport,
+} as any)
+const CajaIndexRoute = CajaIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => CajaRouteRoute,
+} as any)
+const CajaPorCobrarRoute = CajaPorCobrarRouteImport.update({
+  id: '/por-cobrar',
+  path: '/por-cobrar',
+  getParentRoute: () => CajaRouteRoute,
 } as any)
 const PreciosIndexRoute = PreciosIndexRouteImport.update({
   id: '/',
@@ -85,14 +103,17 @@ const ProfesoresIdPagoRoute = ProfesoresIdPagoRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/caja': typeof CajaRouteRouteWithChildren
   '/precios': typeof PreciosRouteRouteWithChildren
   '/clases': typeof ClasesRoute
   '/componentes': typeof ComponentesRoute
   '/alumnos/$id': typeof AlumnosIdRoute
+  '/caja/por-cobrar': typeof CajaPorCobrarRoute
   '/precios/alumnos': typeof PreciosAlumnosRoute
   '/precios/profesores': typeof PreciosProfesoresRoute
   '/profesores/$id': typeof ProfesoresIdRoute
   '/alumnos/': typeof AlumnosIndexRoute
+  '/caja/': typeof CajaIndexRoute
   '/precios/': typeof PreciosIndexRoute
   '/profesores/': typeof ProfesoresIndexRoute
   '/profesores/$id/pago': typeof ProfesoresIdPagoRoute
@@ -102,10 +123,12 @@ export interface FileRoutesByTo {
   '/clases': typeof ClasesRoute
   '/componentes': typeof ComponentesRoute
   '/alumnos/$id': typeof AlumnosIdRoute
+  '/caja/por-cobrar': typeof CajaPorCobrarRoute
   '/precios/alumnos': typeof PreciosAlumnosRoute
   '/precios/profesores': typeof PreciosProfesoresRoute
   '/profesores/$id': typeof ProfesoresIdRoute
   '/alumnos': typeof AlumnosIndexRoute
+  '/caja': typeof CajaIndexRoute
   '/precios': typeof PreciosIndexRoute
   '/profesores': typeof ProfesoresIndexRoute
   '/profesores/$id/pago': typeof ProfesoresIdPagoRoute
@@ -113,14 +136,17 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/caja': typeof CajaRouteRouteWithChildren
   '/precios': typeof PreciosRouteRouteWithChildren
   '/clases': typeof ClasesRoute
   '/componentes': typeof ComponentesRoute
   '/alumnos/$id': typeof AlumnosIdRoute
+  '/caja/por-cobrar': typeof CajaPorCobrarRoute
   '/precios/alumnos': typeof PreciosAlumnosRoute
   '/precios/profesores': typeof PreciosProfesoresRoute
   '/profesores/$id': typeof ProfesoresIdRoute
   '/alumnos/': typeof AlumnosIndexRoute
+  '/caja/': typeof CajaIndexRoute
   '/precios/': typeof PreciosIndexRoute
   '/profesores/': typeof ProfesoresIndexRoute
   '/profesores/$id_/pago': typeof ProfesoresIdPagoRoute
@@ -129,14 +155,17 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/caja'
     | '/precios'
     | '/clases'
     | '/componentes'
     | '/alumnos/$id'
+    | '/caja/por-cobrar'
     | '/precios/alumnos'
     | '/precios/profesores'
     | '/profesores/$id'
     | '/alumnos/'
+    | '/caja/'
     | '/precios/'
     | '/profesores/'
     | '/profesores/$id/pago'
@@ -146,24 +175,29 @@ export interface FileRouteTypes {
     | '/clases'
     | '/componentes'
     | '/alumnos/$id'
+    | '/caja/por-cobrar'
     | '/precios/alumnos'
     | '/precios/profesores'
     | '/profesores/$id'
     | '/alumnos'
+    | '/caja'
     | '/precios'
     | '/profesores'
     | '/profesores/$id/pago'
   id:
     | '__root__'
     | '/'
+    | '/caja'
     | '/precios'
     | '/clases'
     | '/componentes'
     | '/alumnos/$id'
+    | '/caja/por-cobrar'
     | '/precios/alumnos'
     | '/precios/profesores'
     | '/profesores/$id'
     | '/alumnos/'
+    | '/caja/'
     | '/precios/'
     | '/profesores/'
     | '/profesores/$id_/pago'
@@ -171,6 +205,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CajaRouteRoute: typeof CajaRouteRouteWithChildren
   PreciosRouteRoute: typeof PreciosRouteRouteWithChildren
   ClasesRoute: typeof ClasesRoute
   ComponentesRoute: typeof ComponentesRoute
@@ -188,6 +223,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/caja': {
+      id: '/caja'
+      path: '/caja'
+      fullPath: '/caja'
+      preLoaderRoute: typeof CajaRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/clases': {
@@ -224,6 +266,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/alumnos/$id'
       preLoaderRoute: typeof AlumnosIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/caja/': {
+      id: '/caja/'
+      path: '/'
+      fullPath: '/caja/'
+      preLoaderRoute: typeof CajaIndexRouteImport
+      parentRoute: typeof CajaRouteRoute
+    }
+    '/caja/por-cobrar': {
+      id: '/caja/por-cobrar'
+      path: '/por-cobrar'
+      fullPath: '/caja/por-cobrar'
+      preLoaderRoute: typeof CajaPorCobrarRouteImport
+      parentRoute: typeof CajaRouteRoute
     }
     '/precios/': {
       id: '/precios/'
@@ -270,6 +326,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface CajaRouteRouteChildren {
+  CajaPorCobrarRoute: typeof CajaPorCobrarRoute
+  CajaIndexRoute: typeof CajaIndexRoute
+}
+
+const CajaRouteRouteChildren: CajaRouteRouteChildren = {
+  CajaPorCobrarRoute: CajaPorCobrarRoute,
+  CajaIndexRoute: CajaIndexRoute,
+}
+
+const CajaRouteRouteWithChildren = CajaRouteRoute._addFileChildren(
+  CajaRouteRouteChildren,
+)
+
 interface PreciosRouteRouteChildren {
   PreciosAlumnosRoute: typeof PreciosAlumnosRoute
   PreciosProfesoresRoute: typeof PreciosProfesoresRoute
@@ -288,6 +358,7 @@ const PreciosRouteRouteWithChildren = PreciosRouteRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CajaRouteRoute: CajaRouteRouteWithChildren,
   PreciosRouteRoute: PreciosRouteRouteWithChildren,
   ClasesRoute: ClasesRoute,
   ComponentesRoute: ComponentesRoute,

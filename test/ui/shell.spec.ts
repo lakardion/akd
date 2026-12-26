@@ -18,10 +18,12 @@ const titles = {
   '/profesores': 'Profesores',
   '/profesores/zzz': 'Profesor',
   '/profesores/zzz/pago': 'Profesor',
+  '/caja/por-cobrar': 'Caja',
   '/precios/alumnos': 'Precios',
   '/precios/profesores': 'Precios',
   '/componentes': 'Componentes',
   '/nada': 'Página no encontrada',
+  '/caja/nada': 'Página no encontrada',
 };
 
 const expectLoaded = (page: Page) =>

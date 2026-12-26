@@ -83,6 +83,17 @@ export const nearDay = (date: Date) => {
   ).find(([shift]) => isoDay(new Date(now + shift)) === at)?.[1];
 };
 
+/** `hace 56 días` for a day before today in Argentina, `clase futura` for a later instant, else nothing. */
+export const ageText = (date: Date) => {
+  if (date > new Date()) return 'clase futura';
+  const days = (Date.parse(isoDay()) - Date.parse(isoDay(date))) / 86_400_000;
+  return days === 0
+    ? undefined
+    : days === 1
+      ? 'hace 1 día'
+      : `hace ${days} días`;
+};
+
 /** `08:00`, in Argentine time. */
 export const time = (date: Date) => {
   const p = parts(date);
