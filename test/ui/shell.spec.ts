@@ -20,6 +20,7 @@ const titles = {
   '/profesores/zzz/pago': 'Profesor',
   '/caja/por-cobrar': 'Caja',
   '/caja/por-pagar': 'Caja',
+  '/caja/movimientos': 'Caja',
   '/precios/alumnos': 'Precios',
   '/precios/profesores': 'Precios',
   '/componentes': 'Componentes',

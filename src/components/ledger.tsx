@@ -9,13 +9,21 @@ export type Column<T> = {
   /** For the head and the cells. Below `lg` it also gives the place on the card. */
   className?: string;
   cell: (row: T) => ReactNode;
+  /** The name of the row. By default the first column. */
+  isRowHead?: boolean;
   /** Keeps the head for screen readers only. */
   isHeadHidden?: boolean;
   /** The cell of this column in the band of a group. */
   subtotal?: (rows: T[]) => ReactNode;
 };
 
-export type Group<T> = { title: string; note: string; rows: T[] };
+/** `title` is unique in its table. `isBandHidden` leaves the band row out. */
+export type Group<T> = {
+  title: string;
+  note?: string;
+  isBandHidden?: boolean;
+  rows: T[];
+};
 
 /** The classes of a cell of a row and of a band. */
 const cellClass = (className?: string) =>
@@ -85,7 +93,7 @@ export function LedgerTotals({
   );
 }
 
-/** A table of rows with a name in the first column, in groups with a band each. Below `lg` each row is a card. */
+/** A table of rows with a name each, in groups. A group has a band, unless it hides it. Below `lg` each row is a card. */
 export function Ledger<T extends { id: string }>({
   caption,
   columns,
@@ -98,6 +106,10 @@ export function Ledger<T extends { id: string }>({
   /** The title of a band spans the columns before the first subtotal. */
   const found = columns.findIndex((column) => column.subtotal);
   const bandSpan = found === -1 ? columns.length : found;
+  const rowHead = Math.max(
+    0,
+    columns.findIndex((column) => column.isRowHead),
+  );
   return (
     <table
       role="table"
@@ -123,7 +135,7 @@ export function Ledger<T extends { id: string }>({
       </thead>
       {groups
         .filter((group) => group.rows.length > 0)
-        .map(({ title, note, rows }, g) => {
+        .map(({ title, note, isBandHidden, rows }, g) => {
           const rule = g > 0 && 'lg:border-t lg:border-t-axis';
           return (
             <tbody
@@ -131,44 +143,46 @@ export function Ledger<T extends { id: string }>({
               role="rowgroup"
               className="block lg:table-row-group"
             >
-              <tr
-                role="row"
-                className={cn(
-                  'block border-b bg-accent px-4 py-2.5 font-bold lg:table-row lg:p-0',
-                  g > 0 && 'border-t border-t-axis',
-                )}
-              >
-                <th
-                  scope="rowgroup"
-                  role="rowheader"
-                  colSpan={bandSpan}
+              {!isBandHidden && (
+                <tr
+                  role="row"
                   className={cn(
-                    cellClass(),
-                    'flex flex-wrap items-baseline justify-between gap-x-3 text-left lg:table-cell',
-                    rule,
+                    'block border-b bg-accent px-4 py-2.5 font-bold lg:table-row lg:p-0',
+                    g > 0 && 'border-t border-t-axis',
                   )}
                 >
-                  {title}{' '}
-                  <span className="text-sm font-normal text-muted-foreground lg:ml-3">
-                    {note}
-                  </span>
-                </th>
-                {columns
-                  .slice(bandSpan)
-                  .map(({ head, className, subtotal }) => (
-                    <td
-                      key={head}
-                      role="cell"
-                      className={cn(
-                        cellClass(className),
-                        rule,
-                        'max-lg:hidden',
-                      )}
-                    >
-                      {subtotal?.(rows)}
-                    </td>
-                  ))}
-              </tr>
+                  <th
+                    scope="rowgroup"
+                    role="rowheader"
+                    colSpan={bandSpan}
+                    className={cn(
+                      cellClass(),
+                      'flex flex-wrap items-baseline justify-between gap-x-3 text-left lg:table-cell',
+                      rule,
+                    )}
+                  >
+                    {title}{' '}
+                    <span className="text-sm font-normal text-muted-foreground lg:ml-3">
+                      {note}
+                    </span>
+                  </th>
+                  {columns
+                    .slice(bandSpan)
+                    .map(({ head, className, subtotal }) => (
+                      <td
+                        key={head}
+                        role="cell"
+                        className={cn(
+                          cellClass(className),
+                          rule,
+                          'max-lg:hidden',
+                        )}
+                      >
+                        {subtotal?.(rows)}
+                      </td>
+                    ))}
+                </tr>
+              )}
               {rows.map((row) => (
                 <tr
                   key={row.id}
@@ -176,7 +190,7 @@ export function Ledger<T extends { id: string }>({
                   className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b px-4 py-2.5 hover:bg-accent lg:table-row lg:p-0"
                 >
                   {columns.map(({ head, className, cell }, i) =>
-                    i === 0 ? (
+                    i === rowHead ? (
                       <th
                         key={head}
                         scope="row"
