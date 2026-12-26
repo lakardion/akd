@@ -9,6 +9,7 @@ import {
   isBeforeThisMonth,
   isGiven,
   nameContains,
+  paidClassCount,
   plain,
   searchText,
 } from './queries.ts';
@@ -131,10 +132,7 @@ export const teachersRouter = router({
           'date',
           'value',
           'payment_method as paymentMethod',
-          sql<number>`(
-            select count(*)::int from class_session
-            where class_session.teacher_payment_id = teacher_payment.id
-          )`.as('classCount'),
+          paidClassCount.as('classCount'),
         ])
         .where('teacher_id', '=', input.teacherId)
         .where(inMonth('teacher_payment.date', input.month))

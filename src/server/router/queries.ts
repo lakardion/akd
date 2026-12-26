@@ -75,6 +75,23 @@ export const classDay = sql`date_trunc('day', class_session.date at time zone ${
  */
 export const debtAmount = sql<string>`round(student_debt.hours * student_debt.rate, 2)`;
 
+/**
+ * True for a payment that paid a debt. The query must have the table
+ * `payment`.
+ */
+export const isDebtPayment = sql<boolean>`exists (
+  select 1 from student_debt where student_debt.payment_id = payment.id
+)`;
+
+/**
+ * How many classes a teacher payment paid. The query must have the table
+ * `teacher_payment`.
+ */
+export const paidClassCount = sql<number>`(
+  select count(*)::int from class_session
+  where class_session.teacher_payment_id = teacher_payment.id
+)`;
+
 /** The text with no accents, in lowercase. */
 export const plain = (text: RawBuilder<unknown>) =>
   sql`lower(regexp_replace(
