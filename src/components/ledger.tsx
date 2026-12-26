@@ -25,6 +25,36 @@ const cellClass = (className?: string) =>
     className,
   );
 
+/** A dash for an amount of nothing. Screen readers hear "nada". */
+export function Nothing() {
+  return (
+    <>
+      <span aria-hidden className="text-muted-foreground">
+        –
+      </span>
+      <span className="sr-only">nada</span>
+    </>
+  );
+}
+
+/** An amount with a muted note. The note shows from `lg` on. */
+export function Share({
+  amount,
+  note,
+}: {
+  amount: string | number;
+  note: ReactNode;
+}) {
+  return (
+    <span className="flex flex-col items-end min-[90rem]:flex-row-reverse min-[90rem]:items-baseline min-[90rem]:gap-4">
+      <Money value={amount} />{' '}
+      <span className="text-sm font-normal text-muted-foreground max-lg:hidden">
+        {note}
+      </span>
+    </span>
+  );
+}
+
 /** Strip of totals above a table. An item without a value shows a dash. */
 export function LedgerTotals({
   items,
