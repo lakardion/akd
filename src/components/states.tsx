@@ -40,7 +40,7 @@ export const ErrorState = ({
   </div>
 );
 
-/** `action` adds the first one, or clears the filters when nothing matches. */
+/** `action` adds the first one, clears the filters when nothing matches, or leads to this month. */
 export const EmptyState = ({
   children,
   action,

@@ -63,22 +63,25 @@ export function Share({
   );
 }
 
-/** Strip of totals above a table. An item without a value shows a dash. */
+/** Strip of totals above a table. An item without a value shows a dash. Two items share one line on a phone. */
 export function LedgerTotals({
   items,
+  className,
 }: {
   items: { label: string; value?: number; note?: string }[];
+  className?: string;
 }) {
+  const isPair = items.length === 2;
   return (
-    <dl className="grid grid-cols-2 border-b lg:flex">
+    <dl className={cn('grid grid-cols-2 border-b lg:flex', className)}>
       {items.map(({ label, value, note }, i) => (
         <div
           key={label}
           className={cn(
             'px-4 py-3 lg:min-w-56 lg:px-6',
-            i === 0 && 'max-lg:col-span-2',
-            i > 0 && 'max-lg:border-t lg:border-l',
-            i === 1 && 'lg:border-l-axis',
+            i === 0 && !isPair && 'max-lg:col-span-2',
+            i > 0 && (isPair ? 'border-l' : 'max-lg:border-t lg:border-l'),
+            i === 1 && (isPair ? 'border-l-axis' : 'lg:border-l-axis'),
             i > 1 && 'max-lg:border-l',
           )}
         >
