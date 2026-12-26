@@ -16,12 +16,13 @@ import {
   SortButton,
   SummaryStrip,
 } from '../../components/person-list.tsx';
-import { ChargeSheet, owes } from '../../components/charge-sheet.tsx';
+import { owes } from '../../components/charge-sheet.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
 import {
-  DeleteStudent,
+  StudentDialogs,
   StudentMenu,
   StudentSheet,
+  type OpenStudentDialog,
   type Student,
   type StudentDialog,
 } from '../../components/student-actions.tsx';
@@ -218,9 +219,7 @@ function Totals({ students }: { students?: Student[] }) {
 }
 
 function Students() {
-  const [open, setOpen] = useState<
-    { type: 'create' } | { type: StudentDialog; student: Student }
-  >();
+  const [open, setOpen] = useState<{ type: 'create' } | OpenStudentDialog>();
   const listRef = useRef<HTMLElement>(null);
   const list = useQuery(trpc.students.list.queryOptions());
   const { buscar = '', filtro = 'todos', orden } = Route.useSearch();
@@ -445,26 +444,8 @@ function Students() {
           `${count} ${count === 1 ? 'alumno' : 'alumnos'} en la lista`}
       </p>
       {open?.type === 'create' && <StudentSheet key="create" onClose={close} />}
-      {open?.type === 'charge' && (
-        <ChargeSheet
-          key={`charge-${open.student.id}`}
-          student={open.student}
-          onClose={close}
-        />
-      )}
-      {open?.type === 'edit' && (
-        <StudentSheet
-          key={`edit-${open.student.id}`}
-          student={open.student}
-          onClose={close}
-        />
-      )}
-      {open?.type === 'delete' && (
-        <DeleteStudent
-          key={`delete-${open.student.id}`}
-          student={open.student}
-          onClose={close}
-        />
+      {open && open.type !== 'create' && (
+        <StudentDialogs open={open} onClose={close} />
       )}
     </section>
   );

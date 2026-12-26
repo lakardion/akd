@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { fullName } from '../format.ts';
 import type { AppRouter } from '../server/router/index.ts';
 import { errorText, trpc } from '../trpc.ts';
-import { owes } from './charge-sheet.tsx';
+import { ChargeSheet, owes } from './charge-sheet.tsx';
 import { TextField } from './fields.tsx';
 import { FormSheet } from './form-sheet.tsx';
 import { DeletePerson, PersonMenu } from './person-actions.tsx';
@@ -164,6 +164,43 @@ export function DeleteStudent({
       onDelete={(onSuccess) => remove.mutate({ id: student.id }, { onSuccess })}
       onClose={onClose}
       onDeleted={onDeleted}
+    />
+  );
+}
+
+/** The dialog that is open for a student. */
+export type OpenStudentDialog = { type: StudentDialog; student: Student };
+
+/** The open dialog of a student menu. The caller renders it outside the rows, because a write can take the row away. */
+export function StudentDialogs({
+  open,
+  onClose,
+}: {
+  open: OpenStudentDialog;
+  onClose: () => void;
+}) {
+  const { type, student } = open;
+  if (type === 'charge')
+    return (
+      <ChargeSheet
+        key={`charge-${student.id}`}
+        student={student}
+        onClose={onClose}
+      />
+    );
+  if (type === 'edit')
+    return (
+      <StudentSheet
+        key={`edit-${student.id}`}
+        student={student}
+        onClose={onClose}
+      />
+    );
+  return (
+    <DeleteStudent
+      key={`delete-${student.id}`}
+      student={student}
+      onClose={onClose}
     />
   );
 }

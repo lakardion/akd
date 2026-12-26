@@ -1,12 +1,18 @@
 import { cn } from 'cn';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { owes } from '../../components/charge-sheet.tsx';
-import { Ledger, type Column } from '../../components/ledger.tsx';
+import { Ledger, LedgerTotals, type Column } from '../../components/ledger.tsx';
 import { ListSkeleton } from '../../components/person-list.tsx';
 import { EmptyState, ErrorState } from '../../components/states.tsx';
-import type { Student } from '../../components/student-actions.tsx';
+import {
+  StudentDialogs,
+  StudentMenu,
+  type OpenStudentDialog,
+  type Student,
+} from '../../components/student-actions.tsx';
+import { Button } from '../../components/ui/button.tsx';
 import {
   DateText,
   DebtMark,
@@ -14,7 +20,15 @@ import {
   Money,
   PersonName,
 } from '../../components/values.tsx';
-import { ageText, moneyText } from '../../format.ts';
+import {
+  ageText,
+  fullName,
+  instant,
+  moneyText,
+  monthName,
+  studentsText,
+  thisMonth,
+} from '../../format.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
 const side = 'px-4 lg:px-6';
@@ -45,7 +59,14 @@ const given = (s: Student) => ({
   length: Number(s.debtHours) - Number(s.comingDebtHours),
 });
 
-const columns: Column<Student>[] = [
+const sumOf = (rows: Student[], key: 'debtAmount' | 'comingDebtAmount') =>
+  rows.reduce((total, s) => total + Number(s[key]), 0);
+const givenSum = (rows: Student[]) =>
+  sumOf(rows, 'debtAmount') - sumOf(rows, 'comingDebtAmount');
+
+const columnsOf = (
+  onOpen: (open: OpenStudentDialog) => void,
+): Column<Student>[] => [
   {
     head: 'Alumno',
     cell: (s) => (
@@ -94,6 +115,7 @@ const columns: Column<Student>[] = [
     head: 'Clases dadas',
     className: 'lg:w-32 text-right max-lg:hidden min-[90rem]:w-56',
     cell: (s) => <Share {...given(s)} />,
+    subtotal: (rows) => <Money value={givenSum(rows)} />,
   },
   {
     head: 'Clases futuras',
@@ -116,6 +138,11 @@ const columns: Column<Student>[] = [
         )}
       </>
     ),
+    subtotal: (rows) => (
+      <span className="text-muted-foreground">
+        <Money value={sumOf(rows, 'comingDebtAmount')} />
+      </span>
+    ),
   },
   {
     head: 'Deuda completa',
@@ -125,6 +152,33 @@ const columns: Column<Student>[] = [
       <DebtMark hideWord="lg">
         <Money value={s.debtAmount} />
       </DebtMark>
+    ),
+    subtotal: (rows) => (
+      <span className="px-1.5">
+        <Money value={sumOf(rows, 'debtAmount')} />
+      </span>
+    ),
+  },
+  {
+    head: 'Acciones',
+    isHeadHidden: true,
+    className:
+      'lg:w-32 lg:last:pr-2 min-[90rem]:w-36 min-[90rem]:last:pr-6 max-lg:col-start-2 max-lg:row-start-2 max-lg:row-span-2',
+    cell: (s) => (
+      <div className="flex items-center justify-end max-lg:-mr-3 max-lg:gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={`Cobrar a ${fullName(s)}`}
+          onClick={() => onOpen({ type: 'charge', student: s })}
+        >
+          Cobrar
+        </Button>
+        <StudentMenu
+          student={s}
+          onOpen={(type) => onOpen({ type, student: s })}
+        />
+      </div>
     ),
   },
 ];
@@ -136,6 +190,28 @@ function ToCharge() {
   const rows = list.data
     ?.filter(owes)
     .toSorted((a, b) => Number(a.debtSince) - Number(b.debtSince));
+  const [open, setOpen] = useState<OpenStudentDialog>();
+  /** A dialog that fades out calls this after a newer one opened, so it clears only its own. */
+  const close = () => {
+    setOpen((now) => (now === open ? undefined : now));
+    /** A write can take away the row that had the focus, and with no fade the dialog finds no other place for it. */
+    setTimeout(() => {
+      if (document.activeElement === document.body)
+        sectionRef.current?.focus({ preventScroll: true });
+    });
+  };
+  const month = thisMonth();
+  const start = Number(instant(`${month}-01`));
+  const groups = [
+    {
+      title: `Deben desde antes de ${monthName(month)}`,
+      rows: rows?.filter((s) => Number(s.debtSince) < start) ?? [],
+    },
+    {
+      title: `Deben desde ${monthName(month)}`,
+      rows: rows?.filter((s) => Number(s.debtSince) >= start) ?? [],
+    },
+  ].map((group) => ({ ...group, note: studentsText(group.rows.length) }));
   return (
     <section
       ref={sectionRef}
@@ -156,6 +232,25 @@ function ToCharge() {
           </ErrorState>
         </div>
       )}
+      {(list.isPending || (rows && rows.length > 0)) && (
+        <LedgerTotals
+          items={[
+            {
+              label: 'Total por cobrar',
+              value: rows && sumOf(rows, 'debtAmount'),
+              note: rows && studentsText(rows.length),
+            },
+            {
+              label: 'De clases dadas',
+              value: rows && givenSum(rows),
+            },
+            {
+              label: 'De clases futuras',
+              value: rows && sumOf(rows, 'comingDebtAmount'),
+            },
+          ]}
+        />
+      )}
       {list.isPending && <ListSkeleton />}
       {rows?.length === 0 && (
         <div className={side}>
@@ -165,10 +260,11 @@ function ToCharge() {
       {rows && rows.length > 0 && (
         <Ledger
           caption="Alumnos con deuda, del más antiguo al más nuevo"
-          columns={columns}
-          rows={rows}
+          columns={columnsOf(setOpen)}
+          groups={groups}
         />
       )}
+      {open && <StudentDialogs open={open} onClose={close} />}
     </section>
   );
 }

@@ -1,7 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Student } from '../../src/components/student-actions.tsx';
-import { day, fullName, hours, money, moneyText } from '../../src/format.ts';
-import { answer, read } from './api.ts';
+import {
+  day,
+  fullName,
+  hours,
+  instant,
+  money,
+  moneyText,
+  monthName,
+  studentsText,
+  thisMonth,
+} from '../../src/format.ts';
+import { answer, post, read } from './api.ts';
 import {
   expectAccessible,
   expectNoSidewaysScroll,
@@ -22,7 +32,12 @@ type Row = Omit<Student, 'debtSince'> & { debtSince: string | null };
 const list = (page: Page): Promise<Row[]> => read(page, 'students.list');
 const regionOf = (page: Page) =>
   page.getByRole('region', { name: 'Por cobrar' });
-const rowsOf = (page: Page) => regionOf(page).locator('tbody').getByRole('row');
+/** The rows of students. A band has no link. */
+const rowsOf = (page: Page) =>
+  regionOf(page)
+    .locator('tbody')
+    .getByRole('row')
+    .filter({ has: page.locator('a') });
 const rowOfId = (page: Page, id: string) =>
   rowsOf(page).filter({ has: page.locator(`a[href="/alumnos/${id}"]`) });
 /** The address of the first link of each row. */
@@ -38,6 +53,23 @@ const answerWith = (page: Page, rows: Row[]) =>
     rows,
     rows.flatMap((row, i) => (row.debtSince ? [`${i}.debtSince`] : [])),
   );
+const sumOf = (rows: Row[], key: 'debtAmount' | 'comingDebtAmount') =>
+  rows.reduce((total, row) => total + Number(row[key]), 0);
+/** An active student with a debt and a name that no other has. */
+const debtorOf = (students: Row[]) =>
+  students.find(
+    (s) =>
+      s.isActive &&
+      Number(s.debtHours) > 0 &&
+      Number(s.debtAmount) > 0 &&
+      students.filter((o) => fullName(o) === fullName(s)).length === 1,
+  )!;
+/** The strip of totals. */
+const stripOf = (page: Page) => regionOf(page).locator('dl');
+const totalOf = (page: Page, label: string) =>
+  stripOf(page).locator('div').filter({ hasText: label });
+const bandOf = (page: Page, title: string) =>
+  regionOf(page).getByRole('row').filter({ hasText: title });
 /** The instant that is `days` whole days from now. */
 const daysFromNow = (days: number) => new Date(Date.now() + days * dayMs);
 
@@ -128,6 +160,7 @@ test('a row shows the given and the coming classes, and the whole debt', async (
     'Clases dadas',
     'Clases futuras',
     'Deuda completa',
+    'Acciones',
   ]);
   /** Each value is in its own column. */
   const cellsOfA = rowOfId(page, ra.id).getByRole('cell');
@@ -136,6 +169,7 @@ test('a row shows the given and the coming classes, and the whole debt', async (
     `${money(6000)} ${hours(3)}`,
     `${money(4000)} ${hours(2)}`,
     `Debe ${money(10000)}`,
+    `Cobrar a ${fullName(ra)} Acciones de ${fullName(ra)}`,
   ];
   await expect(cellsOfA).toHaveCount(valuesOfA.length);
   for (const [i, name] of valuesOfA.entries())
@@ -184,6 +218,7 @@ test('the list shows its loading, its error and its empty state', async ({
   });
   await page.goto('/caja/por-cobrar');
   await expect(region.getByText('Cargando')).toHaveCount(1);
+  await expect(stripOf(page).locator('dd', { hasText: '—' })).toHaveCount(3);
   release();
   await expect(rowsOf(page).first()).toBeVisible();
   await page.unroute(listCall);
@@ -193,6 +228,7 @@ test('the list shows its loading, its error and its empty state', async ({
   await expect(region.getByRole('alert')).toHaveText(
     'Algo salió mal. Probá de nuevo.',
   );
+  await expect(stripOf(page)).toHaveCount(0);
   await page.unroute(listCall);
   await region.getByRole('button', { name: 'Reintentar' }).click();
   await expect(rowsOf(page).first()).toBeVisible();
@@ -232,6 +268,187 @@ test('a list with no debt says so', async ({ page }) => {
   await page.goto('/caja/por-cobrar');
   await expect(regionOf(page).getByText('Nadie debe nada.')).toBeVisible();
   await expect(rowsOf(page)).toHaveCount(0);
+  await expect(stripOf(page)).toHaveCount(0);
+});
+
+test('the strip and the bands add up the debts of the list', async ({
+  page,
+}) => {
+  const owing = (await list(page)).filter((s) => Number(s.debtHours) > 0);
+  const start = Number(instant(`${thisMonth()}-01`));
+  const month = monthName(thisMonth());
+  const bands = [
+    {
+      title: `Deben desde antes de ${month}`,
+      rows: owing.filter((s) => Number(new Date(s.debtSince!)) < start),
+    },
+    {
+      title: `Deben desde ${month}`,
+      rows: owing.filter((s) => Number(new Date(s.debtSince!)) >= start),
+    },
+  ].filter(({ rows }) => rows.length > 0);
+  expect(bands.length).toBeGreaterThan(0);
+  const total = sumOf(owing, 'debtAmount');
+  const coming = sumOf(owing, 'comingDebtAmount');
+  await page.setViewportSize(desktop);
+  await page.goto('/caja/por-cobrar');
+  await expect(totalOf(page, 'Total por cobrar')).toContainText(money(total));
+  await expect(
+    totalOf(page, 'Total por cobrar').getByText(studentsText(owing.length), {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(totalOf(page, 'De clases dadas')).toContainText(
+    money(total - coming),
+  );
+  await expect(totalOf(page, 'De clases futuras')).toContainText(money(coming));
+  await expect(regionOf(page).locator('tbody')).toHaveCount(bands.length);
+  for (const { title, rows } of bands) {
+    const band = bandOf(page, title);
+    await expect(
+      band.getByText(studentsText(rows.length), { exact: true }),
+    ).toBeVisible();
+    const given = sumOf(rows, 'debtAmount') - sumOf(rows, 'comingDebtAmount');
+    await expect(band.getByRole('cell').nth(0)).toHaveText(money(given));
+    await expect(band.getByRole('cell').nth(1)).toHaveText(
+      money(sumOf(rows, 'comingDebtAmount')),
+    );
+    await expect(band.getByRole('cell').nth(2)).toHaveText(
+      money(sumOf(rows, 'debtAmount')),
+    );
+  }
+  await page.setViewportSize({ width: 320, height: 600 });
+  for (const [label, value] of [
+    ['Total por cobrar', total],
+    ['De clases dadas', total - coming],
+    ['De clases futuras', coming],
+  ] as const) {
+    await expect(totalOf(page, label)).toBeVisible();
+    await expect(totalOf(page, label)).toContainText(money(value));
+  }
+  const band = bandOf(page, bands[0]!.title);
+  await expect(band).toBeVisible();
+  const cells = band.locator('td');
+  await expect(cells).toHaveCount(4);
+  for (const cell of await cells.all()) await expect(cell).toBeHidden();
+});
+
+test.describe('the band of a debt follows the first day of the month', () => {
+  test.use({ timezoneId: 'Asia/Tokyo' });
+  const debtor = (row: Row, debtSince: Date): Row => ({
+    ...row,
+    isActive: true,
+    debtHours: '1.00',
+    debtAmount: '1000.00',
+    comingDebtHours: '0.00',
+    comingDebtAmount: '0.00',
+    debtSince: debtSince.toISOString(),
+  });
+
+  test('a debt of the first minute is in the new band', async ({ page }) => {
+    const [a, b] = (await list(page)) as [Row, Row];
+    const start = instant(`${thisMonth()}-01`);
+    const month = monthName(thisMonth());
+    await answerWith(page, [
+      debtor(a, new Date(Number(start) - 60_000)),
+      debtor(b, start),
+    ]);
+    await page.setViewportSize(desktop);
+    await page.goto('/caja/por-cobrar');
+    const before = bandOf(page, `Deben desde antes de ${month}`);
+    const since = bandOf(page, `Deben desde ${month}`);
+    await expect(before.getByText('1 alumno', { exact: true })).toBeVisible();
+    await expect(since.getByText('1 alumno', { exact: true })).toBeVisible();
+    await expect(
+      before.locator('xpath=following-sibling::tr[1]'),
+    ).toContainText(fullName(a));
+    await expect(since.locator('xpath=following-sibling::tr[1]')).toContainText(
+      fullName(b),
+    );
+  });
+
+  test('a band with no student does not show', async ({ page }) => {
+    const [a] = (await list(page)) as [Row];
+    await answerWith(page, [debtor(a, instant(`${thisMonth()}-01`))]);
+    await page.setViewportSize(desktop);
+    await page.goto('/caja/por-cobrar');
+    await expect(rowsOf(page)).toHaveCount(1);
+    await expect(regionOf(page).locator('tbody')).toHaveCount(1);
+    await expect(
+      bandOf(page, `Deben desde ${monthName(thisMonth())}`),
+    ).toBeVisible();
+  });
+});
+
+for (const via of ['button', 'menu'])
+  test(`a cobro from the ${via} takes the row away and lowers the total`, async ({
+    page,
+  }) => {
+    const students = await list(page);
+    const debtor = debtorOf(students);
+    const label = fullName(debtor);
+    const owing = students.filter((s) => Number(s.debtHours) > 0);
+    const total = sumOf(owing, 'debtAmount');
+    const history = async () =>
+      (
+        await read(page, 'students.history', {
+          studentId: debtor.id,
+          month: thisMonth(),
+        })
+      ).filter((entry: { type: string }) => entry.type === 'payment');
+    const before = new Set((await history()).map((p: { id: string }) => p.id));
+    await page.setViewportSize(desktop);
+    await page.goto('/caja/por-cobrar');
+    await expect(totalOf(page, 'Total por cobrar')).toContainText(money(total));
+    if (via === 'button')
+      await page.getByRole('button', { name: `Cobrar a ${label}` }).click();
+    else {
+      await page.getByRole('button', { name: `Acciones de ${label}` }).click();
+      await page.getByRole('menuitem', { name: 'Cobrar deuda' }).click();
+    }
+    const sheet = page.getByRole('dialog', { name: 'Cobrar deuda' });
+    await sheet.getByRole('button', { name: 'Registrar cobro' }).click();
+    await expect(sheet).toBeHidden();
+    await expect(
+      page.getByRole('button', { name: `Cobrar a ${label}` }),
+    ).toHaveCount(0);
+    await expect(totalOf(page, 'Total por cobrar')).toContainText(
+      money(Math.round((total - Number(debtor.debtAmount)) * 100) / 100),
+    );
+    /** The row is gone, so the focus is in the section or on another row. */
+    await expect(regionOf(page).locator(':focus, :scope:focus')).toHaveCount(1);
+    const added = (await history()).filter(
+      (p: { id: string }) => !before.has(p.id),
+    );
+    expect(added).toHaveLength(1);
+    await post(page, 'payments.undo', { id: added[0].id });
+  });
+
+test('the menu of a row edits and deletes, and opens again after Escape', async ({
+  page,
+}) => {
+  const student = debtorOf(await list(page));
+  const label = fullName(student);
+  await page.setViewportSize(desktop);
+  await page.goto('/caja/por-cobrar');
+  const menu = page.getByRole('button', { name: `Acciones de ${label}` });
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Editar' }).click();
+  const edit = page.getByRole('dialog', { name: 'Editar alumno' });
+  await expect(edit.getByLabel('Apellido')).toHaveValue(student.lastName);
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeHidden();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Editar' }).click();
+  await expect(edit).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeHidden();
+  await menu.click();
+  await page.getByRole('menuitem', { name: 'Eliminar' }).click();
+  const remove = page.getByRole('alertdialog');
+  await expect(remove).toContainText(label);
+  await page.keyboard.press('Escape');
+  await expect(remove).toBeHidden();
 });
 
 for (const colorScheme of themes)
