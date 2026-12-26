@@ -20,15 +20,16 @@ import {
 import { EmptyState, ErrorState } from '../../components/states.tsx';
 import {
   hasUnpaid,
-  DeleteTeacher,
+  TeacherDialogs,
   TeacherMenu,
   TeacherSheet,
+  type OpenTeacherDialog,
   type Teacher,
   type TeacherDialog,
 } from '../../components/teacher-actions.tsx';
 import { Button } from '../../components/ui/button.tsx';
 import { Money, PersonName } from '../../components/values.tsx';
-import { classesText, fullName, matches } from '../../format.ts';
+import { classesText, fullName, matches, teachersText } from '../../format.ts';
 import { errorText, trpc } from '../../trpc.ts';
 
 const side = 'px-4 lg:px-6';
@@ -163,9 +164,7 @@ function Totals({ teachers }: { teachers?: Teacher[] }) {
 }
 
 function Teachers() {
-  const [open, setOpen] = useState<
-    { type: 'create' } | { type: TeacherDialog; teacher: Teacher }
-  >();
+  const [open, setOpen] = useState<{ type: 'create' } | OpenTeacherDialog>();
   const listRef = useRef<HTMLElement>(null);
   const list = useQuery(trpc.teachers.list.queryOptions());
   const { buscar = '', filtro = 'todos', orden } = Route.useSearch();
@@ -366,23 +365,11 @@ function Teachers() {
         )}
       </section>
       <p role="status" className="sr-only">
-        {count !== undefined &&
-          `${count} ${count === 1 ? 'profesor' : 'profesores'} en la lista`}
+        {count !== undefined && `${teachersText(count)} en la lista`}
       </p>
       {open?.type === 'create' && <TeacherSheet key="create" onClose={close} />}
-      {open?.type === 'edit' && (
-        <TeacherSheet
-          key={`edit-${open.teacher.id}`}
-          teacher={open.teacher}
-          onClose={close}
-        />
-      )}
-      {open?.type === 'delete' && (
-        <DeleteTeacher
-          key={`delete-${open.teacher.id}`}
-          teacher={open.teacher}
-          onClose={close}
-        />
+      {open && open.type !== 'create' && (
+        <TeacherDialogs open={open} onClose={close} />
       )}
     </section>
   );

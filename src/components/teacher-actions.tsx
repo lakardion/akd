@@ -170,3 +170,32 @@ export function DeleteTeacher({
     />
   );
 }
+
+/** The dialog that is open for a teacher. */
+export type OpenTeacherDialog = { type: TeacherDialog; teacher: Teacher };
+
+/** The open dialog of a teacher menu. The caller renders it outside the rows, because a write can take the row away. */
+export function TeacherDialogs({
+  open,
+  onClose,
+}: {
+  open: OpenTeacherDialog;
+  onClose: () => void;
+}) {
+  const { type, teacher } = open;
+  if (type === 'edit')
+    return (
+      <TeacherSheet
+        key={`edit-${teacher.id}`}
+        teacher={teacher}
+        onClose={onClose}
+      />
+    );
+  return (
+    <DeleteTeacher
+      key={`delete-${teacher.id}`}
+      teacher={teacher}
+      onClose={onClose}
+    />
+  );
+}
